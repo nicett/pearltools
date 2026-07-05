@@ -1,0 +1,42 @@
+﻿# Rust
+target/
+
+# 前端
+node_modules/
+dist/
+*.local
+*.tsbuildinfo
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 运行时数据
+data/
+*.log
+
+# Tauri 生成
+src-tauri/gen/
+# 安全
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+credentials.json
+
+# 开发工具状态
+.superpowers/
+
+# AI 开发工具
+opencode.json
+docs/ponytail-audit.md
+docs/superpowers/

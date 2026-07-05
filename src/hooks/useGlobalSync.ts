@@ -1,0 +1,91 @@
+import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { balanceGet, addressList, walletList, transactionsGet } from "@/api/wallet";
+import { exchangeTicker, exchangeBalancesSpot, exchangeTrades } from "@/api/exchange";
+import { poolConnections, poolMinerOverview, poolSummary, poolMarketPrice, poolShares } from "@/api/mining";
+import { configLoad } from "@/api/system";
+import { log } from "@/api/log";
+import { useCoinStore } from "@/store/coin";
+
+const SYNC_INTERVAL = 15_000;
+const MARKET = "prlusdt";
+
+/**
+ * 全局数据同步器。
+ *
+ * 每 15 秒静默拉取所有模块数据写入 React Query 缓存，
+ * 无论当前在哪个页面，切页时直接读缓存。
+ *
+ * 钱包模块始终拉取（后端按 active_coin 路由到对应币 Blockbook）；
+ * exchange 与 mining 仅在 activeCoin === "prl" 时拉取。
+ */
+export function useGlobalSync() {
+  const qc = useQueryClient();
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const syncCountRef = useRef(0);
+  const activeCoin = useCoinStore((s) => s.activeCoin);
+  const isSwitching = useCoinStore((s) => s.isSwitching);
+
+  useEffect(() => {
+    if (isSwitching) return;
+    const sync = async () => {
+      syncCountRef.current++;
+      const syncId = syncCountRef.current;
+      try {
+        // 钱包模块始终拉取（后端按 active_coin 路由到对应币 Blockbook）
+        const walletTasks = [
+          qc.fetchQuery({ queryKey: ["wallet", "balance"], queryFn: balanceGet }),
+          qc.fetchQuery({ queryKey: ["wallet", "addresses"], queryFn: addressList }),
+          qc.fetchQuery({ queryKey: ["wallet", "list"], queryFn: walletList }),
+          qc.fetchQuery({ queryKey: ["wallet", "transactions", 1, 15], queryFn: () => transactionsGet({ count: 15, skip: 0 }) }),
+        ];
+        const configTask = qc.fetchQuery({ queryKey: ["system", "config"], queryFn: configLoad });
+
+        // PRL-only 模块
+        const prlTasks =
+          activeCoin === "prl"
+            ? [
+                qc.fetchQuery({ queryKey: ["exchange", "ticker", MARKET], queryFn: () => exchangeTicker(MARKET) }),
+                qc.fetchQuery({ queryKey: ["exchange", "balances"], queryFn: exchangeBalancesSpot }),
+                qc.fetchQuery({ queryKey: ["exchange", "trades", MARKET], queryFn: () => exchangeTrades({ market: MARKET, limit: 100 }) }),
+              ]
+            : [];
+
+        const results = await Promise.allSettled([...walletTasks, ...prlTasks, configTask]);
+        const failures = results.filter((r) => r.status === "rejected");
+        if (failures.length > 0) {
+          log.warn(`同步 #${syncId}: ${failures.length} 个请求失败`);
+        }
+
+        // 矿池数据仅 PRL 配置存在时拉
+        if (activeCoin === "prl") {
+          const config = qc.getQueryData<ReturnType<typeof configLoad> extends Promise<infer T> ? T : never>(["system", "config"]);
+          const defaultAddr = (config as any)?.mining?.pools?.[0]?.default_address;
+          if (defaultAddr) {
+            await Promise.allSettled([
+              qc.fetchQuery({ queryKey: ["mining", "connections", defaultAddr], queryFn: () => poolConnections(defaultAddr) }),
+              qc.fetchQuery({ queryKey: ["mining", "overview", defaultAddr, "24h"], queryFn: () => poolMinerOverview({ address: defaultAddr, timeWindow: "24h" }) }),
+              qc.fetchQuery({ queryKey: ["mining", "summary", "24h"], queryFn: () => poolSummary({ timeWindow: "24h" }) }),
+              qc.fetchQuery({ queryKey: ["mining", "price"], queryFn: poolMarketPrice }),
+              qc.fetchQuery({ queryKey: ["mining", "shares", defaultAddr, "credited", 1, 20], queryFn: () => poolShares({ address: defaultAddr, status: "credited", page: 1, pageSize: 20 }) }),
+            ]);
+          }
+        }
+      } catch (e) {
+        log.error(`同步 #${syncId} 异常`, { error: String(e) });
+      }
+    };
+
+    // 立即执行一次（切币时 effect 重跑触发即时 sync）
+    sync();
+
+    // 每 15 秒执行一次
+    timerRef.current = setInterval(sync, SYNC_INTERVAL);
+
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+      }
+    };
+  }, [qc, activeCoin, isSwitching]);
+}

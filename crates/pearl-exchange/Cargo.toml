@@ -1,0 +1,26 @@
+[package]
+name = "pearl-exchange"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pearl-system = { path = "../pearl-system" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+log = "0.4"
+reqwest = { version = "0.13", features = ["json", "query"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+rust_decimal = "1.42"
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+chrono = "0.4"
+futures = "0.3"
+url = "2"
+
+[dev-dependencies]
+wiremock = "0.6"

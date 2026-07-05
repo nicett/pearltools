@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@plugin "tailwindcss-animate";
+
+@theme {
+  /* 亮色模式（默认） */
+  --color-background: #f5f5f5;
+  --color-foreground: #1a1a1a;
+  --color-surface: #ffffff;
+  --color-surface-dark: #f5f5f5;
+  --color-card: #ffffff;
+  --color-card-foreground: #1a1a1a;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #1a1a1a;
+  --color-primary: #00b8d4;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #f0f0f0;
+  --color-secondary-foreground: #1a1a1a;
+  --color-muted: #888888;
+  --color-muted-foreground: #888888;
+  --color-accent: #f0f0f0;
+  --color-accent-foreground: #1a1a1a;
+  --color-destructive: #ef4444;
+  --color-destructive-foreground: #ffffff;
+  --color-success: #10b981;
+  --color-success-foreground: #ffffff;
+  --color-warning: #fbbf24;
+  --color-warning-foreground: #1a1a1a;
+  --color-border: #e0e0e0;
+  --color-edge: #e0e0e0;
+  --color-edge-light: #d0d0d0;
+  --color-input: #f5f5f5;
+  --color-ring: #00b8d4;
+  --radius: 0px;
+}
+
+/* 暗色模式 — next-themes 添加 .dark 类到 html */
+.dark {
+  --color-background: #0d0d0d;
+  --color-foreground: #e5e7eb;
+  --color-surface: #141414;
+  --color-surface-dark: #0d0d0d;
+  --color-card: #141414;
+  --color-card-foreground: #e5e7eb;
+  --color-popover: #141414;
+  --color-popover-foreground: #e5e7eb;
+  --color-primary: #00e5ff;
+  --color-primary-foreground: #0d0d0d;
+  --color-secondary: #1a1a2e;
+  --color-secondary-foreground: #e5e7eb;
+  --color-muted: #666666;
+  --color-muted-foreground: #666666;
+  --color-accent: #1a1a2e;
+  --color-accent-foreground: #e5e7eb;
+  --color-destructive: #ef4444;
+  --color-destructive-foreground: #ffffff;
+  --color-success: #10b981;
+  --color-success-foreground: #ffffff;
+  --color-warning: #fbbf24;
+  --color-warning-foreground: #0d0d0d;
+  --color-border: #222222;
+  --color-edge: #222222;
+  --color-edge-light: #2a2a2a;
+  --color-input: #0d0d0d;
+  --color-ring: #00e5ff;
+}
+
+body {
+  margin: 0;
+  font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}
+
+/* 工业风全局样式 */
+* {
+  border-radius: 0 !important;
+}
+
+/* 数字等宽 */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 自定义滚动条 */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: var(--color-background); }
+::-webkit-scrollbar-thumb { background: #333; }
+::-webkit-scrollbar-thumb:hover { background: #00e5ff; }
+
+/* 选中高亮 */
+::selection {
+  background: rgba(0, 229, 255, 0.25);
+}
