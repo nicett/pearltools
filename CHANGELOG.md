@@ -1,5 +1,25 @@
 ﻿# Changelog
 
+## v0.3.8 (2026-07-07)
+
+### Added
+- MDL 交易对支持（mdlusdt）：交易所跟随全局币种切换，与 PRL 模式一致
+- MDL 提现功能（blockchain_key = modelos）
+- 矿池板块 MDL 双链数据：账户余额 / 待入账 / 已发放(24H) 与 PRL 上下排列同时显示
+- 钱包双链独立 reconcile：PRL 与 MDL 各自独立确认、独立清除 pending，互不干扰
+
+### Fixed
+- Toast 提示看不见：sonner.tsx CSS 变量名不匹配（var(--popover) → var(--color-popover)）
+- PRL 转账后 pending 扣减错误作用于 MDL 余额（跨链污染）：pending 按 coin 隔离
+- 交易所 TopBar / OrderBookPanel / Dashboard 硬编码 PRL/USDT 单位改为动态 base/quote
+- 钱包模块全面适配 MDL：SendPage / WalletPage / HistoryPage 金额显示组件化
+
+### Changed
+- 交易所 WS 同时订阅 prlusdt + mdlusdt 双市场 depth/trades
+- 钱包金额显示统一使用 Amount 组件，PRL/MDL 跑同一套代码
+- transactions_get 命令新增 coin 可选参数，支持查指定链交易
+- 移除交易所/矿池板块的 PRL-only 限制，切换 MDL 时保持显示
+
 ## v0.3.7 (2026-07-05)
 
 ### Added

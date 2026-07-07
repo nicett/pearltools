@@ -14,14 +14,13 @@ import { balanceGet, addressList, transactionsGet } from "@/api/wallet";
 import { exchangeTicker, exchangeBalancesSpot } from "@/api/exchange";
 import { poolConnections, poolShares, poolMinerOverview, poolSummary } from "@/api/mining";
 import { configLoad } from "@/api/system";
+import { coinToMarket, splitMarket, COIN_META } from "@/api/coin";
 import { PriceChart } from "@/components/PriceChart";
 import { EarningsChart } from "@/components/EarningsChart";
 import { WithdrawTab } from "@/pages/exchange/components/WithdrawTab";
 import { useCoinStore } from "@/store/coin";
 import { usePendingSendStore } from "@/store/pendingSend";
 import { formatHashrate } from "@/lib/utils";
-
-const MARKET = "prlusdt";
 
 function formatPrice(s: string | undefined, digits = 2): string {
   if (!s) return "—";
@@ -46,22 +45,32 @@ function formatTime(iso: string): string {
 export function Dashboard() {
   const navigate = useNavigate();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const activeCoin = useCoinStore((s) => s.activeCoin);
   const isSwitching = useCoinStore((s) => s.isSwitching);
+  const market = coinToMarket(activeCoin);
+  const { base, quote } = splitMarket(market);
+  const baseSymbol = COIN_META[activeCoin].symbol;
+  const quoteUpper = quote.toUpperCase();
 
   // 冷钱包数据
   const balanceQ = useQuery({ queryKey: ["wallet", "balance"], queryFn: balanceGet });
-  const totalDeduction = usePendingSendStore((s) => s.pending.reduce((sum, p) => sum + p.amountSats, 0));
+  const totalDeduction = usePendingSendStore((s) => s.pending.filter((p) => (p.coin ?? "prl") === activeCoin).reduce((sum, p) => sum + p.amountSats, 0));
   const reconcile = usePendingSendStore((s) => s.reconcile);
 
   const addrQ = useQuery({ queryKey: ["wallet", "addresses"], queryFn: addressList });
   const txQ = useQuery({ queryKey: ["wallet", "transactions", 1, 8], queryFn: () => transactionsGet({ count: 8, skip: 0 }) });
 
   useEffect(() => {
-    if (txQ.data) reconcile(txQ.data.transactions);
-  }, [txQ.data]); // eslint-disable-line
+    if (!txQ.data) return;
+    reconcile(txQ.data.transactions, activeCoin);
+    const otherCoin = activeCoin === "prl" ? "mdl" : "prl";
+    transactionsGet({ count: 50, coin: otherCoin })
+      .then((otherData) => reconcile(otherData.transactions, otherCoin))
+      .catch(() => {});
+  }, [txQ.data, activeCoin]); // eslint-disable-line
 
   // 交易所数据
-  const tickerQ = useQuery({ queryKey: ["exchange", "ticker", MARKET], queryFn: () => exchangeTicker(MARKET) });
+  const tickerQ = useQuery({ queryKey: ["exchange", "ticker", market], queryFn: () => exchangeTicker(market) });
   const balSpotQ = useQuery({ queryKey: ["exchange", "balances"], queryFn: exchangeBalancesSpot });
 
   // 矿池数据
@@ -69,6 +78,7 @@ export function Dashboard() {
   const defaultAddr = configQ.data?.mining?.pools?.[0]?.default_address ?? "";
   const connQ = useQuery({ queryKey: ["mining", "connections", defaultAddr], queryFn: () => poolConnections(defaultAddr), enabled: !!defaultAddr });
   const overviewQ = useQuery({ queryKey: ["mining", "overview", defaultAddr, "24h"], queryFn: () => poolMinerOverview({ address: defaultAddr, timeWindow: "24h" }), enabled: !!defaultAddr });
+  const mdlOverviewQ = useQuery({ queryKey: ["mining", "overview", defaultAddr, "24h", "mdl"], queryFn: () => poolMinerOverview({ address: defaultAddr, timeWindow: "24h", chain: "modelos" }), enabled: !!defaultAddr });
   const summaryQ = useQuery({ queryKey: ["mining", "summary", "24h"], queryFn: () => poolSummary({ timeWindow: "24h" }), enabled: !!defaultAddr });
   const sharesQ = useQuery({ queryKey: ["mining", "shares", defaultAddr, "credited", 1, 20], queryFn: () => poolShares({ address: defaultAddr, status: "credited", page: 1, pageSize: 20 }), enabled: !!defaultAddr });
 
@@ -78,11 +88,12 @@ export function Dashboard() {
   const balances = balSpotQ.data ?? [];
   const conn = connQ.data;
   const overview = overviewQ.data;
+  const mdlOverview = mdlOverviewQ.data;
   const summary = summaryQ.data;
   const shares = sharesQ.data ?? [];
 
-  const prlBalance = balances.find((b) => b.currency === "prl");
-  const usdtBalance = balances.find((b) => b.currency === "usdt");
+  const baseBalance = balances.find((b) => b.currency.toLowerCase() === base);
+  const quoteBalance = balances.find((b) => b.currency.toLowerCase() === quote);
   const change = ticker?.price_change_percent ? parseFloat(ticker.price_change_percent) : null;
 
   return (
@@ -162,7 +173,7 @@ export function Dashboard() {
         {/* 中栏：交易所 */}
         <div className="flex-1 min-w-0 border-r border-border flex flex-col">
           <div className="p-4 pb-0 shrink-0">
-            <div className="text-[10px] tracking-wider uppercase text-muted font-semibold">EXCHANGE — PRL/USDT</div>
+            <div className="text-[10px] tracking-wider uppercase text-muted font-semibold">EXCHANGE — {baseSymbol}/{quoteUpper}</div>
           </div>
 
           <div className="p-4 pb-0 shrink-0">
@@ -180,7 +191,7 @@ export function Dashboard() {
           {/* 24h 价格走势图 */}
           <div className="px-4 pb-0 shrink-0">
             <div className="border border-border h-[240px]">
-              <PriceChart market={MARKET} />
+              <PriceChart market={market} />
             </div>
           </div>
 
@@ -188,10 +199,10 @@ export function Dashboard() {
           <div className="p-4 pb-0 shrink-0">
             <div className="flex gap-4 text-[11px]">
               <div className="flex-1 border border-border p-2">
-                <span className="text-muted">PRL:</span> <span className="tabular-nums font-semibold">{formatAmount(prlBalance?.balance)}</span>
+                <span className="text-muted">{baseSymbol}:</span> <span className="tabular-nums font-semibold">{formatAmount(baseBalance?.balance)}</span>
               </div>
               <div className="flex-1 border border-border p-2">
-                <span className="text-muted">USDT:</span> <span className="tabular-nums font-semibold">{formatAmount(usdtBalance?.balance)}</span>
+                <span className="text-muted">{quoteUpper}:</span> <span className="tabular-nums font-semibold">{formatAmount(quoteBalance?.balance)}</span>
               </div>
             </div>
           </div>
@@ -205,8 +216,8 @@ export function Dashboard() {
                   <div className="flex-1"><div className="text-[9px] text-muted mb-1">价格</div><div className="border border-border p-1 bg-surface-dark text-xs tabular-nums">0.00</div></div>
                   <div className="flex-1"><div className="text-[9px] text-muted mb-1">数量</div><div className="border border-border p-1 bg-surface-dark text-xs">—</div></div>
                 </div>
-                <div className="text-[9px] text-muted">可用: {formatAmount(usdtBalance?.balance)} USDT</div>
-                <div className="bg-success text-white text-center py-1.5 text-[11px] font-semibold cursor-pointer hover:opacity-90">买入 PRL</div>
+                <div className="text-[9px] text-muted">可用: {formatAmount(quoteBalance?.balance)} {quoteUpper}</div>
+                <div className="bg-success text-white text-center py-1.5 text-[11px] font-semibold cursor-pointer hover:opacity-90">买入 {baseSymbol}</div>
               </div>
               <div className="flex-1 border border-border p-3 flex flex-col gap-2">
                 <div className="flex justify-between text-[10px] text-muted"><span>SELL</span><span>限价</span></div>
@@ -214,8 +225,8 @@ export function Dashboard() {
                   <div className="flex-1"><div className="text-[9px] text-muted mb-1">价格</div><div className="border border-border p-1 bg-surface-dark text-xs tabular-nums">0.00</div></div>
                   <div className="flex-1"><div className="text-[9px] text-muted mb-1">数量</div><div className="border border-border p-1 bg-surface-dark text-xs">—</div></div>
                 </div>
-                <div className="text-[9px] text-muted">可用: {formatAmount(prlBalance?.balance)} PRL</div>
-                <div className="bg-destructive text-white text-center py-1.5 text-[11px] font-semibold cursor-pointer hover:opacity-90">卖出 PRL</div>
+                <div className="text-[9px] text-muted">可用: {formatAmount(baseBalance?.balance)} {baseSymbol}</div>
+                <div className="bg-destructive text-white text-center py-1.5 text-[11px] font-semibold cursor-pointer hover:opacity-90">卖出 {baseSymbol}</div>
               </div>
             </div>
           </div>
@@ -226,12 +237,12 @@ export function Dashboard() {
               <div className="text-[10px] text-muted uppercase tracking-wider mb-2">EXCHANGE BALANCE</div>
               <div className="space-y-2">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-muted">PRL</span>
-                  <span className="tabular-nums font-semibold">{formatAmount(prlBalance?.balance)}</span>
+                  <span className="text-muted">{baseSymbol}</span>
+                  <span className="tabular-nums font-semibold">{formatAmount(baseBalance?.balance)}</span>
                 </div>
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-muted">USDT</span>
-                  <span className="tabular-nums font-semibold">{formatAmount(usdtBalance?.balance)}</span>
+                  <span className="text-muted">{quoteUpper}</span>
+                  <span className="tabular-nums font-semibold">{formatAmount(quoteBalance?.balance)}</span>
                 </div>
               </div>
               <Button
@@ -272,17 +283,26 @@ export function Dashboard() {
                 <div className="font-semibold text-success tabular-nums">
                   {overview ? (overview.balance.balance_atomic / 1e8).toFixed(4) + " PRL" : "—"}
                 </div>
+                <div className="mt-1 pt-1 border-t border-border font-semibold text-success tabular-nums">
+                  {mdlOverview ? (mdlOverview.balance.balance_atomic / 1e8).toFixed(4) + " MDL" : "—"}
+                </div>
               </div>
               <div className="flex-1 border border-border p-2 text-center">
                 <div className="text-[10px] text-muted">待入账</div>
                 <div className="font-semibold text-warning tabular-nums">
                   {overview ? (overview.pending_shares.pending_estimate_amount_atomic / 1e8).toFixed(2) + " PRL" : "—"}
                 </div>
+                <div className="mt-1 pt-1 border-t border-border font-semibold text-warning tabular-nums">
+                  {mdlOverview ? (mdlOverview.pending_shares.pending_estimate_amount_atomic / 1e8).toFixed(2) + " MDL" : "—"}
+                </div>
               </div>
               <div className="flex-1 border border-border p-2 text-center">
                 <div className="text-[10px] text-muted">已发放(24h)</div>
                 <div className="font-semibold text-primary tabular-nums">
                   {overview ? (overview.hourly_shares.credited_amount_by_window_atomic.h24 / 1e8).toFixed(4) + " PRL" : "—"}
+                </div>
+                <div className="mt-1 pt-1 border-t border-border font-semibold text-primary tabular-nums">
+                  {mdlOverview ? (mdlOverview.hourly_shares.credited_amount_by_window_atomic.h24 / 1e8).toFixed(4) + " MDL" : "—"}
                 </div>
               </div>
             </div>

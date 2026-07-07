@@ -24,20 +24,23 @@ import {
 } from "@/api/exchange";
 import { errMsg } from "@/lib/utils";
 
-type Currency = "prl" | "usdt";
+type Currency = "prl" | "mdl" | "usdt";
 
 const CURRENCY_OPTIONS: { value: Currency; label: string }[] = [
   { value: "prl", label: "PRL" },
+  { value: "mdl", label: "MDL" },
   { value: "usdt", label: "USDT" },
 ];
 
 /**
  * 币种 → 默认 blockchain_key 映射。
  * - PRL：原生链 `pearl`。
+ * - MDL：原生链 `modelos`。
  * - USDT：本工具仅支持 Solana 上的 USDT（SPL），key 用 `spl-key`。
  */
 const BLOCKCHAIN_KEY: Record<Currency, string> = {
   prl: "pearl",
+  mdl: "modelos",
   usdt: "spl-key",
 };
 

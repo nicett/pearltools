@@ -28,6 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Amount } from "@/components/Amount";
 import { useCoinStore } from "@/store/coin";
 import { usePendingSendStore } from "@/store/pendingSend";
+import { COIN_META } from "@/api/coin";
 import { DataTable, type Column } from "@/components/DataTable";
 import { useUrlPage } from "@/hooks/useUrlPage";
 import {
@@ -62,6 +63,7 @@ export function WalletPage() {
     const qc = useQueryClient();
     const activeCoin = useCoinStore((s) => s.activeCoin);
     const isSwitching = useCoinStore((s) => s.isSwitching);
+    const coinMeta = COIN_META[activeCoin];
     const { page, size, setPage } = useUrlPage({ size: 15 });
 
   const walletsQ = useQuery({
@@ -81,12 +83,18 @@ export function WalletPage() {
     queryFn: () => transactionsGet({ count: size, skip: (page - 1) * size }),
   });
 
-  const totalDeduction = usePendingSendStore((s) => s.pending.reduce((sum, p) => sum + p.amountSats, 0));
+  const totalDeduction = usePendingSendStore((s) => s.pending.filter((p) => (p.coin ?? "prl") === activeCoin).reduce((sum, p) => sum + p.amountSats, 0));
   const reconcile = usePendingSendStore((s) => s.reconcile);
 
+  // 双链独立 reconcile：当前链用缓存数据，另一链并行拉取，各自按 coin 清除 pending。
   useEffect(() => {
-    if (txQ.data) reconcile(txQ.data.transactions);
-  }, [txQ.data]); // eslint-disable-line
+    if (!txQ.data) return;
+    reconcile(txQ.data.transactions, activeCoin);
+    const otherCoin = activeCoin === "prl" ? "mdl" : "prl";
+    transactionsGet({ count: 50, coin: otherCoin })
+      .then((otherData) => reconcile(otherData.transactions, otherCoin))
+      .catch(() => {});
+  }, [txQ.data, activeCoin]); // eslint-disable-line
 
   const wallets = walletsQ.data?.wallets ?? [];
   const activeId = walletsQ.data?.active_wallet_id ?? null;
@@ -261,7 +269,7 @@ export function WalletPage() {
         const isReceive = tx.category === "receive" || tx.amount > 0;
         return (
           <span className={isReceive ? "text-success" : "text-destructive"}>
-            {Math.abs(tx.amount).toFixed(8)}
+            <Amount atoms={Math.round(Math.abs(tx.amount) * 1e8)} />
           </span>
         );
       },
@@ -270,7 +278,7 @@ export function WalletPage() {
       key: "fee",
       header: "手续费",
       className: "tabular-num text-right text-muted",
-      cell: (tx) => (tx.fee ? tx.fee.toFixed(8) : "—"),
+      cell: (tx) => (tx.fee ? <Amount atoms={Math.round(tx.fee * 1e8)} /> : "—"),
     },
     {
       key: "confirmations",
@@ -808,7 +816,7 @@ export function WalletPage() {
           <DialogHeader>
             <DialogTitle>接收地址</DialogTitle>
             <DialogDescription>
-              扫码或复制下方地址用于接收 PRL。
+              扫码或复制下方地址用于接收 {coinMeta.symbol}。
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col items-center gap-3">

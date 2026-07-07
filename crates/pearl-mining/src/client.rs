@@ -117,16 +117,32 @@ impl PearlFortuneClient {
         Ok(map_ledger(&value))
     }
 
+    /// 拉取矿工聚合视图（余额/待入账/累计入账/小时算力）。
+    ///
+    /// - `chain = None`：PRL 链，用 `time_window=24h` 查询（保持原行为）。
+    /// - `chain = Some("modelos")`：MDL 链，用 `chain=modelos&hours=24&tz_offset_min=480` 查询。
+    ///   两条链返回的 `MinerOverview` 结构兼容（MDL 的额外字段被 `#[serde(default)]` 忽略）。
     pub async fn get_miner_overview(
         &self,
         address: &str,
         time_window: &str,
+        chain: Option<&str>,
     ) -> Result<MinerOverview, MiningError> {
         let url = format!("{}/miners/{}", self.base_url, address);
-        let resp = self
-            .client
-            .get(&url)
-            .query(&[("time_window", time_window)])
+        let mut req = self.client.get(&url);
+        if let Some(chain) = chain {
+            // MDL 链：用 chain/hours/tz_offset_min 查询；hours 从 time_window（如 "24h"）提取数字
+            let hours = time_window.trim_end_matches('h');
+            req = req.query(&[
+                ("chain", chain),
+                ("hours", hours),
+                ("tz_offset_min", "480"),
+            ]);
+        } else {
+            // PRL 链：用 time_window 查询（保持原行为）
+            req = req.query(&[("time_window", time_window)]);
+        }
+        let resp = req
             .send()
             .await
             .map_err(|e| MiningError::Network(e.to_string()))?;

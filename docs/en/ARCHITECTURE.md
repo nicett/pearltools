@@ -123,7 +123,7 @@ Three-column layout, at-a-glance overview:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│ PRL TOOLS  [Dashboard] [Wallet] [Exchange] [Mining] [Settings]  v0.3.7 ☀☾◉ │
+│ PRL TOOLS  [Dashboard] [Wallet] [Exchange] [Mining] [Settings]  v0.3.8 ☀☾◉ │
 ├───────────────┬─────────────────────────┬───────────────────┤
 │ WALLET        │ EXCHANGE — PRL/USDT     │ MINING            │
 │ Balance       │ Price / Change / H / L   │ Miners / Hashrate  │

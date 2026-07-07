@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { exchangeMarket } from "@/api/exchange";
+import { coinToMarket } from "@/api/coin";
+import { useCoinStore } from "@/store/coin";
 import { TopBar } from "./components/TopBar";
 import { KlineChart } from "./components/KlineChart";
 import { DepthChart } from "./components/DepthChart";
@@ -11,9 +13,6 @@ import { RecentTradesPanel } from "./components/RecentTradesPanel";
 import { AssetsPanel } from "./components/AssetsPanel";
 import { DualOrderForm } from "./components/DualOrderForm";
 import { BottomTabs } from "./components/BottomTabs";
-import { useCoinStore } from "@/store/coin";
-
-const MARKET = "prlusdt";
 
 const PERIODS = [
   { value: 1, label: "1m" },
@@ -27,13 +26,7 @@ const PERIODS = [
 export function ExchangePage() {
   const activeCoin = useCoinStore((s) => s.activeCoin);
   const isSwitching = useCoinStore((s) => s.isSwitching);
-  if (!isSwitching && activeCoin !== "prl") {
-    return (
-      <div className="flex h-full items-center justify-center text-muted text-sm">
-        交易所仅支持 PRL 币种，切回 PRL 后查看
-      </div>
-    );
-  }
+  const market = coinToMarket(activeCoin);
   return (
     <div className="relative h-full">
       {isSwitching && (
@@ -41,19 +34,19 @@ export function ExchangePage() {
           <p className="text-sm text-muted">切换币种中，请稍候…</p>
         </div>
       )}
-      <ExchangePageInner />
+      <ExchangePageInner market={market} />
     </div>
   );
 }
 
-function ExchangePageInner() {
+function ExchangePageInner({ market }: { market: string }) {
   const navigate = useNavigate();
   const [chartView, setChartView] = useState<"kline" | "depth">("kline");
   const [period, setPeriod] = useState(15);
 
   const marketQ = useQuery({
-    queryKey: ["exchange", "market", MARKET],
-    queryFn: () => exchangeMarket(MARKET),
+    queryKey: ["exchange", "market", market],
+    queryFn: () => exchangeMarket(market),
   });
 
   const err = marketQ.error
@@ -80,7 +73,7 @@ function ExchangePageInner() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      <TopBar market={MARKET} />
+      <TopBar market={market} />
 
       {/* 三列：左盘口 | 中 K线+下单 | 右(成交+资产) */}
       <div
@@ -93,7 +86,7 @@ function ExchangePageInner() {
       >
         {/* LEFT: Order book */}
         <div className="min-h-0 overflow-hidden hidden lg:block border-r border-border">
-          <OrderBookPanel market={MARKET} />
+          <OrderBookPanel market={market} />
         </div>
 
         {/* CENTER: Chart + Order form */}
@@ -146,29 +139,29 @@ function ExchangePageInner() {
             </div>
             <div className="relative flex-1 min-h-0">
               {chartView === "kline" ? (
-                <KlineChart market={MARKET} period={period} />
+                <KlineChart market={market} period={period} />
               ) : (
-                <DepthChart market={MARKET} />
+                <DepthChart market={market} />
               )}
             </div>
           </div>
           <div className="min-h-0 overflow-hidden">
-            <DualOrderForm market={MARKET} />
+            <DualOrderForm market={market} />
           </div>
         </div>
 
         {/* RIGHT: Trades + Assets */}
         <div className="min-h-0 overflow-hidden hidden lg:flex flex-col border-l border-border">
           <div className="flex-1 min-h-0 border-b border-border">
-            <RecentTradesPanel market={MARKET} maxRows={100} />
+            <RecentTradesPanel market={market} maxRows={100} />
           </div>
           <div className="flex-1 min-h-0">
-            <AssetsPanel />
+            <AssetsPanel market={market} />
           </div>
         </div>
       </div>
 
-      <BottomTabs market={MARKET} />
+      <BottomTabs market={market} />
     </div>
   );
 }

@@ -71,7 +71,7 @@ export function SetupWizard() {
               开始使用 →
             </Button>
             <p className="text-xs text-muted">
-              所有设置均可随时修改 · v0.3.7
+              所有设置均可随时修改 · v0.3.8
             </p>
           </div>
         </CardContent>

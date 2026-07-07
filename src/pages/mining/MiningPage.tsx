@@ -34,15 +34,7 @@ const TABS: { value: MiningTab; label: string }[] = [
 ];
 
 export function MiningPage() {
-  const activeCoin = useCoinStore((s) => s.activeCoin);
   const isSwitching = useCoinStore((s) => s.isSwitching);
-  if (!isSwitching && activeCoin !== "prl") {
-    return (
-      <div className="flex h-full items-center justify-center text-muted text-sm">
-        矿池监控仅支持 PRL 币种，切回 PRL 后查看
-      </div>
-    );
-  }
   return (
     <div className="relative h-full">
       {isSwitching && (
@@ -95,6 +87,13 @@ function MiningPageInner() {
     enabled: address.length > 0,
   });
 
+  // MDL 链 overview（chain=modelos），与 PRL 独立缓存
+  const mdlOverviewQ = useQuery({
+    queryKey: ["mining", "overview", address, "24h", "mdl"],
+    queryFn: () => poolMinerOverview({ address, timeWindow: "24h", chain: "modelos" }),
+    enabled: address.length > 0,
+  });
+
   const summaryQ = useQuery({
     queryKey: ["mining", "summary", "24h"],
     queryFn: () => poolSummary({ timeWindow: "24h" }),
@@ -108,6 +107,7 @@ function MiningPageInner() {
   });
 
   const overview = overviewQ.data ?? null;
+  const mdlOverview = mdlOverviewQ.data ?? null;
   const summary = summaryQ.data ?? null;
   const price = priceQ.data ?? null;
 
@@ -128,8 +128,16 @@ function MiningPageInner() {
     qc.setQueryData(["mining", "overview", address, "24h"], payload);
   });
 
+  useListen<MinerOverview>("mining:overview:mdl", (payload) => {
+    if (!address) return;
+    qc.setQueryData(["mining", "overview", address, "24h", "mdl"], payload);
+  });
+
   const refreshAll = () => {
-    if (address) overviewQ.refetch();
+    if (address) {
+      overviewQ.refetch();
+      mdlOverviewQ.refetch();
+    }
     summaryQ.refetch();
     priceQ.refetch();
   };
@@ -165,7 +173,7 @@ function MiningPageInner() {
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="p-4 space-y-4">
           {/* 概览卡片 */}
-          <OverviewCards overview={overview} price={price} />
+          <OverviewCards overview={overview} mdlOverview={mdlOverview} price={price} />
 
           {/* 算力趋势 + 网络状态 + 区块命中率 */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

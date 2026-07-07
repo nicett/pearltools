@@ -7,6 +7,7 @@ import { DataTable, type Column } from "@/components/DataTable";
 import { useUrlPage } from "@/hooks/useUrlPage";
 import { useCoinStore } from "@/store/coin";
 import { transactionsGet, type TransactionResponse } from "@/api/wallet";
+import { Amount } from "@/components/Amount";
 import { truncate, formatTime } from "@/lib/utils";
 
 export function HistoryPage() {
@@ -49,13 +50,13 @@ export function HistoryPage() {
       key: "amount",
       header: "金额",
       className: "tabular-num text-right",
-      cell: (tx) => tx.amount.toFixed(8),
+      cell: (tx) => <Amount atoms={Math.round(tx.amount * 1e8)} />,
     },
     {
       key: "fee",
       header: "手续费",
       className: "tabular-num text-right text-muted",
-      cell: (tx) => (tx.fee ? tx.fee.toFixed(8) : "—"),
+      cell: (tx) => (tx.fee ? <Amount atoms={Math.round(tx.fee * 1e8)} /> : "—"),
     },
     {
       key: "txid",

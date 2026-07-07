@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useListen } from "@/hooks/useListen";
 import { exchangeDepth, type OrderBookDepth } from "@/api/exchange";
+import { splitMarket } from "@/api/coin";
 import { useOrderFormStore } from "@/store/orderForm";
 import { cn } from "@/lib/utils";
 
@@ -84,6 +85,9 @@ export function OrderBookPanel({ market, depthLimit = 50 }: Props) {
   const qc = useQueryClient();
   const setPrice = useOrderFormStore((s) => s.setPrice);
   const [flashKey, setFlashKey] = useState(0);
+  const { base, quote } = splitMarket(market);
+  const baseUpper = base.toUpperCase();
+  const quoteUpper = quote.toUpperCase();
 
   const depthQ = useQuery({
     queryKey: ["exchange", "depth", market],
@@ -151,8 +155,8 @@ export function OrderBookPanel({ market, depthLimit = 50 }: Props) {
       </div>
 
       <div className="grid grid-cols-2 gap-2 border-b border-border px-2 py-1.5 text-[10px] text-muted">
-        <span>价格 (USDT)</span>
-        <span className="text-right">数量 (PRL)</span>
+        <span>价格 ({quoteUpper})</span>
+        <span className="text-right">数量 ({baseUpper})</span>
       </div>
 
       <div className="flex flex-1 min-h-0 flex-col">

@@ -418,8 +418,6 @@ pub async fn exchange_ws_start(
         resolve_ws_endpoints(&store)
     };
 
-    let default_market = state.default_market.clone();
-
     // --- 公开连接 ---
     {
         let mut guard = state.ws_public.lock().await;
@@ -430,12 +428,18 @@ pub async fn exchange_ws_start(
         let (tx, rx) = mpsc::channel::<WsMessage>(128);
         ws.start(tx).await?;
         let tickers_stream = "global.tickers".to_string();
-        let depth_stream = format!("{default_market}.depth");
-        let trades_stream = format!("{default_market}.trades");
+        // 同时订阅 prlusdt 与 mdlusdt 两个市场的 depth/trades；
+        // 前端组件按 stream 前缀（market）过滤各自所需数据。
+        let prl_depth_stream = "prlusdt.depth".to_string();
+        let prl_trades_stream = "prlusdt.trades".to_string();
+        let mdl_depth_stream = "mdlusdt.depth".to_string();
+        let mdl_trades_stream = "mdlusdt.trades".to_string();
         ws.subscribe(&[
             tickers_stream.as_str(),
-            depth_stream.as_str(),
-            trades_stream.as_str(),
+            prl_depth_stream.as_str(),
+            prl_trades_stream.as_str(),
+            mdl_depth_stream.as_str(),
+            mdl_trades_stream.as_str(),
         ]);
         spawn_ws_forwarder(app.clone(), "public", rx);
         *guard = Some(ws);
