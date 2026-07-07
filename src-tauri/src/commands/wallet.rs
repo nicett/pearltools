@@ -129,12 +129,35 @@ pub async fn transactions_get(
     state: State<'_, WalletState>,
     count: Option<u32>,
     skip: Option<u32>,
+    coin: Option<String>,
 ) -> Result<api::transaction::TransactionListResponse, WalletError> {
-    api::transaction::list_transactions(
-        &state,
-        api::transaction::TransactionQuery { count, skip },
-    )
-    .await
+    // coin = None 或未识别 → 用当前 active_coin（保持原行为）
+    // coin = Some("prl"|"mdl") → 查指定链（不切换全局状态，用于双链 reconcile）
+    match coin.as_deref() {
+        Some("mdl") => {
+            api::transaction::list_transactions_for_coin(
+                &state,
+                api::transaction::TransactionQuery { count, skip },
+                Coin::Mdl,
+            )
+            .await
+        }
+        Some("prl") => {
+            api::transaction::list_transactions_for_coin(
+                &state,
+                api::transaction::TransactionQuery { count, skip },
+                Coin::Prl,
+            )
+            .await
+        }
+        _ => {
+            api::transaction::list_transactions(
+                &state,
+                api::transaction::TransactionQuery { count, skip },
+            )
+            .await
+        }
+    }
 }
 
 #[tauri::command]

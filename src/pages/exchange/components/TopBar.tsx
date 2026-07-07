@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { StatusDot } from "@/components/StatusDot";
 import { useListen } from "@/hooks/useListen";
 import { exchangeTicker, type Ticker } from "@/api/exchange";
+import { splitMarket } from "@/api/coin";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -49,6 +50,9 @@ function formatPairLabel(market: string): string {
 
 export function TopBar({ market }: Props) {
   const qc = useQueryClient();
+  const { base, quote } = splitMarket(market);
+  const baseUpper = base.toUpperCase();
+  const quoteUpper = quote.toUpperCase();
   const [publicStatus, setPublicStatus] = useState<WsKind>("online");
   const [privateStatus, setPrivateStatus] = useState<WsKind>("online");
   const [wsError, setWsError] = useState<string | null>(null);
@@ -166,11 +170,11 @@ export function TopBar({ market }: Props) {
         </div>
         <div>
           <span className="text-muted">成交量</span>{" "}
-          <span className="font-mono tabular-nums">{formatNum(ticker?.volume, 0)} PRL</span>
+          <span className="font-mono tabular-nums">{formatNum(ticker?.volume, 0)} {baseUpper}</span>
         </div>
         <div>
           <span className="text-muted">成交额</span>{" "}
-          <span className="font-mono tabular-nums">{formatNum(ticker?.amount, 2)} USDT</span>
+          <span className="font-mono tabular-nums">{formatNum(ticker?.amount, 2)} {quoteUpper}</span>
         </div>
       </div>
 

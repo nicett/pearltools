@@ -64,14 +64,20 @@ pub async fn pool_ledger(
 // --- 聚合端点（U3） ---
 
 /// 拉取矿工聚合视图（余额/待入账/累计入账/小时算力）。
+///
+/// `chain` 为空或 None 时查 PRL 链（用 time_window）；
+/// `chain = Some("modelos")` 时查 MDL 链（用 chain/hours/tz_offset_min=480）。
 #[tauri::command]
 pub async fn pool_miner_overview(
     state: State<'_, MiningState>,
     address: String,
     time_window: String,
+    chain: Option<String>,
 ) -> Result<MinerOverview, MiningError> {
     let client = lock_client(&state).await;
-    client.get_miner_overview(&address, &time_window).await
+    client
+        .get_miner_overview(&address, &time_window, chain.as_deref())
+        .await
 }
 
 /// 拉取网络/池子汇总（高度、出块奖励、难度、网络算力等）。
@@ -159,7 +165,7 @@ pub async fn pool_start_polling(
             }
 
             // overview（24h 时间窗，前端如需其他时间窗可手动 invalidate）
-            match client.get_miner_overview(&address, "24h").await {
+            match client.get_miner_overview(&address, "24h", None).await {
                 Ok(o) => {
                     let _ = app_clone.emit("mining:overview", &o);
                 }
@@ -167,6 +173,22 @@ pub async fn pool_start_polling(
                     let _ = app_clone.emit(
                         "mining:error",
                         serde_json::json!({"source": "overview", "message": e.to_string()}),
+                    );
+                }
+            }
+
+            // overview（MDL 链，modelos）— 复用同一地址，emit 到 mining:overview:mdl
+            match client
+                .get_miner_overview(&address, "24h", Some("modelos"))
+                .await
+            {
+                Ok(o) => {
+                    let _ = app_clone.emit("mining:overview:mdl", &o);
+                }
+                Err(e) => {
+                    let _ = app_clone.emit(
+                        "mining:error",
+                        serde_json::json!({"source": "overview_mdl", "message": e.to_string()}),
                     );
                 }
             }

@@ -12,7 +12,7 @@ import {
 import { exchangeKline } from "@/api/exchange";
 
 interface Props {
-  market?: string;
+  market: string;
 }
 
 /**
@@ -23,7 +23,7 @@ interface Props {
  * - 占满容器（autoSize: true）
  * - 无柱状图、无 LOGO
  */
-export function PriceChart({ market = "prlusdt" }: Props) {
+export function PriceChart({ market }: Props) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const containerRef = useRef<HTMLDivElement | null>(null);

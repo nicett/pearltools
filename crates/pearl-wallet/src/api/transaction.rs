@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::datasource::DataSource;
+use crate::coin::Coin;
+use crate::datasource::{BlockbookClient, DataSource};
 use crate::error::WalletError;
 use crate::state::WalletState;
 use crate::wallet::key::{
@@ -201,7 +202,46 @@ pub async fn list_transactions(
         .map_err(|e| WalletError::NotFound(format!("Failed to load wallets: {}", e)))?;
     let wallet = crate::api::wallet::select_wallet_for_coin(state, &store)
         .ok_or_else(|| WalletError::NotFound("当前币种无钱包，请创建或导入".to_string()))?;
+    let source = state.data_source.lock().unwrap().clone();
+    fetch_transactions(wallet, &source, &query).await
+}
 
+/// 按指定 coin 查询交易列表（不切换全局 active_coin / data_source）。
+///
+/// 用于双链 reconcile：前端切到 PRL 时也能查 MDL 链的交易以清除 MDL pending。
+/// 临时构建指定 coin 的 BlockbookClient，查询后丢弃，不影响全局状态。
+pub async fn list_transactions_for_coin(
+    state: &WalletState,
+    query: TransactionQuery,
+    coin: Coin,
+) -> Result<TransactionListResponse, WalletError> {
+    let store = load_wallets(None)
+        .map_err(|e| WalletError::NotFound(format!("Failed to load wallets: {}", e)))?;
+    let wallet = store
+        .wallets
+        .iter()
+        .find(|w| w.coin == coin)
+        .ok_or_else(|| WalletError::NotFound(format!("{} 钱包不存在", coin.symbol())))?;
+
+    // 构建指定 coin 的临时数据源（从 config 读取对应 blockbook URL）。
+    // 用独立块限定 MutexGuard 生命周期，避免其跨 .await 点导致 Future 非 Send。
+    let base_url = {
+        let cfg = state.config.lock().unwrap();
+        match coin {
+            Coin::Prl => cfg.blockbook.mainnet_url.clone(),
+            Coin::Mdl => cfg.mdl.blockbook.mainnet_url.clone(),
+        }
+    };
+    let source = std::sync::Arc::new(DataSource::Blockbook(BlockbookClient::new(&base_url)));
+    fetch_transactions(wallet, &source, &query).await
+}
+
+/// 交易查询核心逻辑（与 coin/data_source 解耦，由调用方提供钱包和数据源）。
+async fn fetch_transactions(
+    wallet: &WalletFile,
+    source: &std::sync::Arc<DataSource>,
+    query: &TransactionQuery,
+) -> Result<TransactionListResponse, WalletError> {
     let coin = wallet.coin;
     let mut our_addresses: std::collections::HashSet<String> = std::collections::HashSet::new();
     match &wallet.secret {
@@ -241,7 +281,6 @@ pub async fn list_transactions(
         }
     };
 
-    let source = state.data_source.lock().unwrap().clone();
     let url = format!(
         "/api/v1/address/{}?details=txs&page={}&pageSize={}",
         display_address, page, count

@@ -29,16 +29,20 @@ import {
 import { configLoad, configSave } from "@/api/system";
 import { useCoinStore } from "@/store/coin";
 import { usePendingSendStore } from "@/store/pendingSend";
+import { COIN_META } from "@/api/coin";
+import { Amount } from "@/components/Amount";
 import { errMsg } from "@/lib/utils";
 
-// 1 PRL = 1e8 sat；标准 Taproot 输出 dust 阈值 546 sat
-const DUST_LIMIT_SATS = 546;
-const MIN_SEND_PRL = DUST_LIMIT_SATS / 1e8;
+// 1 coin = 1e8 atoms；标准 Taproot 输出 dust 阈值 546 atoms（PRL/MDL 通用）
+const DUST_LIMIT_ATOMS = 546;
+const MIN_SEND_COIN = DUST_LIMIT_ATOMS / 1e8;
 
 export function SendPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const activeCoin = useCoinStore((s) => s.activeCoin);
   const isSwitching = useCoinStore((s) => s.isSwitching);
+  const coinMeta = COIN_META[activeCoin];
   const feeQ = useQuery({ queryKey: ["wallet", "fee"], queryFn: feeEstimate });
   const balanceQ = useQuery({ queryKey: ["wallet", "balance"], queryFn: balanceGet });
   const utxosQ = useQuery({ queryKey: ["wallet", "utxos"], queryFn: utxosGet });
@@ -51,12 +55,18 @@ export function SendPage() {
   const addPending = usePendingSendStore((s) => s.addPending);
   const reconcile = usePendingSendStore((s) => s.reconcile);
   const totalDeduction = usePendingSendStore((s) =>
-    s.pending.reduce((sum, p) => sum + p.amountSats, 0),
+    s.pending.filter((p) => (p.coin ?? "prl") === activeCoin).reduce((sum, p) => sum + p.amountSats, 0),
   );
 
+  // 双链独立 reconcile：当前链用缓存数据，另一链并行拉取，各自按 coin 清除 pending。
   useEffect(() => {
-    if (reconcileQ.data) reconcile(reconcileQ.data.transactions);
-  }, [reconcileQ.data]); // eslint-disable-line
+    if (!reconcileQ.data) return;
+    reconcile(reconcileQ.data.transactions, activeCoin);
+    const otherCoin = activeCoin === "prl" ? "mdl" : "prl";
+    transactionsGet({ count: 50, coin: otherCoin })
+      .then((otherData) => reconcile(otherData.transactions, otherCoin))
+      .catch(() => {});
+  }, [reconcileQ.data, activeCoin]); // eslint-disable-line
 
   const [toAddress, setToAddress] = useState("");
   const [amount, setAmount] = useState("");
@@ -128,8 +138,8 @@ export function SendPage() {
   };
 
   const handleMaxAmount = () => {
-    const confirmedSats = (balanceQ.data?.confirmed ?? 0) - totalDeduction;
-    if (confirmedSats <= 0) {
+    const confirmedAtoms = (balanceQ.data?.confirmed ?? 0) - totalDeduction;
+    if (confirmedAtoms <= 0) {
       toast.error("无可用余额");
       return;
     }
@@ -147,13 +157,13 @@ export function SendPage() {
       toast.error("请先选择有效的费率");
       return;
     }
-    const feeSats = rate * estimatedVbytes;
-    const maxSats = confirmedSats - feeSats;
-    if (maxSats <= 0) {
+    const feeAtoms = rate * estimatedVbytes;
+    const maxAtoms = confirmedAtoms - feeAtoms;
+    if (maxAtoms <= 0) {
       toast.error("余额不足以支付手续费");
       return;
     }
-    setAmount((maxSats / 1e8).toFixed(8));
+    setAmount((maxAtoms / 1e8).toFixed(8));
   };
 
   const previewMut = useMutation({
@@ -170,8 +180,8 @@ export function SendPage() {
     onSuccess: (res) => {
       setSendResult(res);
       const sentAmount = parseFloat(amount) || 0;
-      const sentSats = Math.round((sentAmount + res.fee) * 1e8);
-      addPending(res.txid, sentSats);
+      const sentAtoms = Math.round((sentAmount + res.fee) * 1e8);
+      addPending(res.txid, sentAtoms, activeCoin);
 
       // ponytail: tx list refresh, pending cleared by reconcile on confirmations>0
       setTimeout(() => {
@@ -187,8 +197,8 @@ export function SendPage() {
       toast.error("请输入有效的地址和金额");
       return;
     }
-    if (amt < MIN_SEND_PRL) {
-      toast.error(`金额低于 dust 限制 ${MIN_SEND_PRL.toFixed(8)} PRL（${DUST_LIMIT_SATS} sat），节点会拒绝该交易`);
+    if (amt < MIN_SEND_COIN) {
+      toast.error(`金额低于 dust 限制 ${MIN_SEND_COIN.toFixed(8)} ${coinMeta.symbol}（${DUST_LIMIT_ATOMS} ${coinMeta.atomUnit}），节点会拒绝该交易`);
       return;
     }
     if (addressValid === false) {
@@ -269,7 +279,7 @@ export function SendPage() {
                     savedAddresses.find((a) => a.address === e.target.value)?.address ?? ""
                   );
                 }}
-                placeholder="Pearl 地址"
+                placeholder={`${coinMeta.symbol} 地址`}
               />
               {selectedSavedKey ? (
                 <Button
@@ -310,11 +320,11 @@ export function SendPage() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-               <Label>金额（PRL）</Label>
+              <Label>金额（{coinMeta.symbol}）</Label>
               <span className="text-xs text-muted">
-                可用余额: {Math.max(0, ((balanceQ.data?.confirmed ?? 0) - totalDeduction) / 1e8).toFixed(8)} PRL
+                可用余额: <Amount atoms={Math.max(0, (balanceQ.data?.confirmed ?? 0) - totalDeduction)} />
                 {(balanceQ.data?.unconfirmed ?? 0) > 0 && (
-                  <span className="ml-1">（未确认: {((balanceQ.data?.unconfirmed ?? 0) / 1e8).toFixed(8)}）</span>
+                  <span className="ml-1">（未确认: <Amount atoms={balanceQ.data?.unconfirmed ?? 0} />）</span>
                 )}
               </span>
             </div>
@@ -334,7 +344,7 @@ export function SendPage() {
           </div>
 
           <div className="space-y-2">
-            <Label>费率（sat/vB，可选）</Label>
+            <Label>费率（{coinMeta.atomUnit}/vB，可选）</Label>
             <div className="flex gap-2">
               <Input
                 type="number"
@@ -351,21 +361,21 @@ export function SendPage() {
                   variant="outline"
                   onClick={() => setTier("low")}
                 >
-                  低 ({fees.low.fee_rate} sat/vB · ~{fees.low.estimated_minutes}m)
+                  低 ({fees.low.fee_rate} {coinMeta.atomUnit}/vB · ~{fees.low.estimated_minutes}m)
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => setTier("medium")}
                 >
-                  中 ({fees.medium.fee_rate} sat/vB · ~{fees.medium.estimated_minutes}m)
+                  中 ({fees.medium.fee_rate} {coinMeta.atomUnit}/vB · ~{fees.medium.estimated_minutes}m)
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => setTier("high")}
                 >
-                  高 ({fees.high.fee_rate} sat/vB · ~{fees.high.estimated_minutes}m)
+                  高 ({fees.high.fee_rate} {coinMeta.atomUnit}/vB · ~{fees.high.estimated_minutes}m)
                 </Button>
               </div>
             )}
@@ -438,11 +448,11 @@ export function SendPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">金额</span>
-                  <span className="font-mono">{preview.amount.toFixed(8)} PRL</span>
+                  <span className="font-mono"><Amount atoms={Math.round(preview.amount * 1e8)} /></span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">手续费</span>
-                  <span className="font-mono">{sendResult.fee.toFixed(8)} PRL</span>
+                  <span className="font-mono"><Amount atoms={Math.round(sendResult.fee * 1e8)} /></span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">输入 / 输出</span>
@@ -470,19 +480,19 @@ export function SendPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted">金额</span>
-                    <span>{preview.amount.toFixed(8)} PRL</span>
+                    <span><Amount atoms={Math.round(preview.amount * 1e8)} /></span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted">手续费</span>
-                    <span>{preview.fee.toFixed(8)} PRL</span>
+                    <span><Amount atoms={Math.round(preview.fee * 1e8)} /></span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted">输入合计</span>
-                    <span>{preview.total_input.toFixed(8)} PRL</span>
+                    <span><Amount atoms={Math.round(preview.total_input * 1e8)} /></span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted">输出合计</span>
-                    <span>{preview.total_output.toFixed(8)} PRL</span>
+                    <span><Amount atoms={Math.round(preview.total_output * 1e8)} /></span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted">输入 / 输出</span>

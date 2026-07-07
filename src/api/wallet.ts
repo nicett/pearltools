@@ -183,6 +183,7 @@ export const balanceGet = (): Promise<BalanceResponse> =>
 export const transactionsGet = (params?: {
   count?: number;
   skip?: number;
+  coin?: "prl" | "mdl";
 }): Promise<TransactionListResponse> =>
   invoke("transactions_get", params ?? {});
 

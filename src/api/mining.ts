@@ -203,6 +203,7 @@ export type TimeWindow = "24h" | "72h" | "360h";
 export const poolMinerOverview = (params: {
   address: string;
   timeWindow: TimeWindow;
+  chain?: string;
 }): Promise<MinerOverview> => invoke("pool_miner_overview", params);
 
 export const poolSummary = (params: {

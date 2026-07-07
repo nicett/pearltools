@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { exchangeBalancesSpot, exchangePlaceOrder } from "@/api/exchange";
+import { splitMarket } from "@/api/coin";
 import { useOrderFormStore } from "@/store/orderForm";
 import { useListen } from "@/hooks/useListen";
 import { cn, errMsg } from "@/lib/utils";
@@ -37,17 +38,6 @@ function formatBalance(s: string | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 6,
   });
-}
-
-function splitMarket(market: string): { base: string; quote: string } {
-  const m = market.toLowerCase();
-  const quotes = ["usdt", "usdc", "btc", "eth", "bnb"];
-  for (const q of quotes) {
-    if (m.endsWith(q) && m.length > q.length) {
-      return { base: m.slice(0, m.length - q.length), quote: q };
-    }
-  }
-  return { base: m, quote: "" };
 }
 
 interface SideFormProps {
