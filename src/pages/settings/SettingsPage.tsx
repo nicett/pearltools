@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfig } from "@/hooks/useConfig";
 import { configSave, configPath, secretSet, secretGet, type AppConfig } from "@/api/system";
 import { toast } from "sonner";
@@ -17,7 +18,17 @@ export function SettingsPage() {
   const [safetradeApiSecret, setSafetradeApiSecret] = useState("");
   const [ver, setVer] = useState("");
   const [cfgDir, setCfgDir] = useState("");
-  const { status: updateStatus, checkForUpdates, latestVersion } = useUpdateChecker();
+  const {
+    status: updateStatus,
+    latestVersion,
+    updateInfo,
+    progress,
+    updateError,
+    checkForUpdates,
+    startUpdate,
+    restart,
+  } = useUpdateChecker();
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
 
   useEffect(() => {
     getVersion().then(v => setVer("v" + v)).catch(() => setVer("v0.3.0"));
@@ -221,22 +232,31 @@ export function SettingsPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <p className="text-xs text-muted">PearlTools {ver}</p>
-                    {latestVersion && latestVersion !== ver && (
+                    {latestVersion && latestVersion !== ver ? (
                       <span className="text-xs text-yellow-400">最新: {latestVersion}</span>
+                    ) : updateStatus === "checking" ? (
+                      <span className="text-xs text-muted">检查中...</span>
+                    ) : (
+                      <span className="text-xs text-muted">已是最新</span>
                     )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        toast.info("正在检查更新...");
-                        checkForUpdates();
-                      }}
-                      disabled={updateStatus === "checking" || updateStatus === "downloading"}
-                    >
-                      {updateStatus === "checking" ? "检查中..." :
-                       updateStatus === "downloading" ? "下载中..." :
-                       "检查更新"}
-                    </Button>
+                    {latestVersion && latestVersion !== ver ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setUpdateDialogOpen(true)}
+                      >
+                        立即更新
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => checkForUpdates()}
+                        disabled={updateStatus === "checking"}
+                      >
+                        {updateStatus === "checking" ? "检查中..." : "检查更新"}
+                      </Button>
+                    )}
                   </div>
                   <div className="flex items-center gap-3 pt-2 border-t border-border">
                     <p className="text-xs text-muted">首次引导</p>
@@ -248,6 +268,55 @@ export function SettingsPage() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={updateDialogOpen} onOpenChange={setUpdateDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>发现新版本 {latestVersion}</DialogTitle>
+            <DialogDescription>
+              当前 {ver} → 最新 {latestVersion}
+            </DialogDescription>
+          </DialogHeader>
+          {updateInfo?.notes && (
+            <div className="max-h-60 overflow-y-auto rounded border border-border bg-surface p-3">
+              <div className="whitespace-pre-wrap text-xs text-muted-foreground">
+                {updateInfo.notes}
+              </div>
+            </div>
+          )}
+          {updateStatus === "downloading" && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-muted">
+                <span>下载中...</span>
+                <span>{progress}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded bg-border">
+                <div
+                  className="h-full bg-primary transition-all"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+          )}
+          {updateError && (
+            <p className="text-xs text-red-500">{updateError}</p>
+          )}
+          <DialogFooter>
+            {progress === 100 && !updateError ? (
+              <Button onClick={restart}>立即重启</Button>
+            ) : updateStatus === "downloading" ? (
+              <Button disabled>下载中 {progress}%</Button>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setUpdateDialogOpen(false)}>
+                  稍后
+                </Button>
+                <Button onClick={() => startUpdate()}>开始更新</Button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,75 +1,75 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { toast } from "sonner";
 
 export type UpdateStatus = "idle" | "checking" | "downloading";
+
+export interface UpdateInfo {
+  version: string;
+  notes: string;
+}
 
 export function useUpdateChecker() {
   const [status, setStatus] = useState<UpdateStatus>("idle");
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  // check() 返回的 update 对象含 downloadAndInstall 方法，用 ref 保存供 startUpdate 调用
+  const updateRef = useRef<Awaited<ReturnType<typeof check>> | null>(null);
 
   const doCheck = async () => {
     setStatus("checking");
+    setUpdateError(null);
     try {
       const update = await check();
+      updateRef.current = update;
       if (update) {
         setLatestVersion("v" + update.version);
-        const toastId = toast.info(`发现新版本 v${update.version}`, {
-          duration: Infinity,
-          action: {
-            label: "下载并更新",
-            onClick: () => {
-              setStatus("downloading");
-              toast.dismiss(toastId);
-              downloadAndInstall(update);
-            },
-          },
-        });
+        setUpdateInfo({ version: update.version, notes: update.body ?? "" });
+      } else {
+        setLatestVersion(null);
+        setUpdateInfo(null);
       }
     } catch (e) {
       console.error("检查更新失败:", e);
-      toast.error("检查更新失败，请稍后重试");
+      setUpdateError("检查更新失败");
     } finally {
       setStatus("idle");
     }
   };
 
-  const downloadAndInstall = async (update: Awaited<ReturnType<typeof check>>) => {
-    if (!update) return;
-    const toastId = toast.info("正在下载更新...", { duration: Infinity });
+  const startUpdate = async (): Promise<boolean> => {
+    const update = updateRef.current;
+    if (!update) return false;
+    setStatus("downloading");
+    setProgress(0);
+    setUpdateError(null);
     try {
       let contentLength = 0;
       let downloadedLength = 0;
-
       await update.downloadAndInstall((event) => {
         if (event.event === "Started") {
           contentLength = event.data.contentLength ?? 0;
         } else if (event.event === "Progress") {
           downloadedLength += event.data.chunkLength;
-          const pct = contentLength > 0
-            ? Math.round((downloadedLength / contentLength) * 100)
-            : 999;
-          toast.info(`正在下载... ${pct}%`, {
-            id: toastId,
-            duration: Infinity,
-          });
+          if (contentLength > 0) {
+            setProgress(Math.min(100, Math.round((downloadedLength / contentLength) * 100)));
+          }
         }
       });
-
-      toast.success("下载完成，点击重启应用", {
-        id: toastId,
-        duration: Infinity,
-        action: {
-          label: "立即重启",
-          onClick: () => relaunch(),
-        },
-      });
+      setProgress(100);
+      return true;
     } catch (e) {
       console.error("下载更新失败:", e);
-      toast.error("下载更新失败", { id: toastId });
+      setUpdateError("下载更新失败");
       setStatus("idle");
+      return false;
     }
+  };
+
+  const restart = async () => {
+    await relaunch();
   };
 
   useEffect(() => {
@@ -78,5 +78,5 @@ export function useUpdateChecker() {
     return () => clearInterval(interval);
   }, []);
 
-  return { status, latestVersion, checkForUpdates: doCheck };
+  return { status, latestVersion, updateInfo, progress, updateError, checkForUpdates: doCheck, startUpdate, restart };
 }

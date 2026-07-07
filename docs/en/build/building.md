@@ -91,6 +91,39 @@ Build configuration is in `src-tauri/tauri.conf.json`:
 - `targets: "all"` — Automatically builds all formats supported by the current platform
 - Can be changed to specific formats, e.g., `"targets": ["msi", "nsis"]`
 
+## Auto Update
+
+The app integrates Tauri Updater. After a new version is released, users can check and install updates from the **Settings** page.
+
+### Signing Keys
+
+Update packages must be signed with a signing key; the client verifies them with a public key to ensure downloaded installers are not tampered with.
+
+- **Public key**: configured in `plugins.updater.pubkey` of `src-tauri/tauri.conf.json`
+- **Private key**: stored as GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`, injected via environment variable during CI build
+- **Private key password**: stored as GitHub Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+
+Generate a new key pair:
+
+```bash
+pnpm tauri signer generate -w ~/.tauri/pearltools.key
+```
+
+### CI Release Flow
+
+Pushing a `v*` tag triggers `build.yml`. The release job runs as follows:
+
+1. Download build artifacts from all three platforms (including `.exe`/`.dmg`/`.deb` and their `.sig` signature files)
+2. Create a GitHub Release (draft); `generate_release_notes` auto-generates the changelog
+3. Read each platform's `.sig` signature + Release body, generate `latest.json` via `jq` (with real signatures and release notes)
+4. Upload `latest.json` to the Release
+
+### Client Check
+
+- **endpoint**: `https://github.com/nicett/pearltools/releases/latest/download/latest.json`
+- Silently checks once on startup, then every 4 hours
+- When a new version is found, the user clicks **Update Now** on the Settings page → an update notice dialog appears (with release notes + download progress) → confirm to download and install → restart
+
 ## Testing
 
 ```bash
