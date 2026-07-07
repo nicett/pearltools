@@ -254,5 +254,7 @@ jobs:
       # 把 latest.json 追加到 Release（--clobber 覆盖可能已存在的同名资产）
       - name: Upload latest.json to release
         env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" release/latest.json --clobber
+        run: gh release upload "${TAG}" release/latest.json --repo "${REPO}" --clobber
