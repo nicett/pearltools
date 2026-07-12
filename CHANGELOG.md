@@ -17,6 +17,7 @@
 
 ### Changed
 - 更新交互流程重构：启动时不再自动弹 toast，改为静默检查；设置页显示当前版本与最新版本，用户主动点击「立即更新」弹出更新须知对话框（含 release notes + 下载进度），确认后开始更新
+- 更新检查单例化（Context Provider），避免 Layout/SettingsPage 重复实例化导致 check() 多次执行与状态不同步；顶栏不再显示更新提示，集中在设置页
 - CI 生成 `latest.json` 改用 `jq` 读取 `.sig` 签名 + Release body，自动填入真实签名与更新日志
 - 交易所 WS 同时订阅 prlusdt + mdlusdt 双市场 depth/trades
 - 钱包金额显示统一使用 Amount 组件，PRL/MDL 跑同一套代码

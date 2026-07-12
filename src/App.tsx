@@ -12,8 +12,9 @@ import { SettingsPage } from "@/pages/settings/SettingsPage";
 import { SetupWizard } from "@/pages/setup/SetupWizard";
 import { configLoad } from "@/api/system";
 import { exchangeWsStart } from "@/api/exchange";
+import { UpdateCheckerProvider } from "@/hooks/useUpdateChecker";
 
-function App() {
+function AppInner() {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -72,4 +73,10 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <UpdateCheckerProvider>
+      <AppInner />
+    </UpdateCheckerProvider>
+  );
+}

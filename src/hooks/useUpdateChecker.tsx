@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
@@ -9,7 +9,20 @@ export interface UpdateInfo {
   notes: string;
 }
 
-export function useUpdateChecker() {
+interface UpdateCheckerValue {
+  status: UpdateStatus;
+  latestVersion: string | null;
+  updateInfo: UpdateInfo | null;
+  progress: number;
+  updateError: string | null;
+  checkForUpdates: () => Promise<void>;
+  startUpdate: () => Promise<boolean>;
+  restart: () => Promise<void>;
+}
+
+const UpdateCheckerContext = createContext<UpdateCheckerValue | null>(null);
+
+export function UpdateCheckerProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UpdateStatus>("idle");
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -78,5 +91,17 @@ export function useUpdateChecker() {
     return () => clearInterval(interval);
   }, []);
 
-  return { status, latestVersion, updateInfo, progress, updateError, checkForUpdates: doCheck, startUpdate, restart };
+  return (
+    <UpdateCheckerContext.Provider
+      value={{ status, latestVersion, updateInfo, progress, updateError, checkForUpdates: doCheck, startUpdate, restart }}
+    >
+      {children}
+    </UpdateCheckerContext.Provider>
+  );
+}
+
+export function useUpdateChecker() {
+  const ctx = useContext(UpdateCheckerContext);
+  if (!ctx) throw new Error("useUpdateChecker 必须在 UpdateCheckerProvider 内使用");
+  return ctx;
 }

@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { CoinSwitcher } from "@/components/CoinSwitcher";
 import { useGlobalSync } from "@/hooks/useGlobalSync";
-import { useUpdateChecker } from "@/hooks/useUpdateChecker";
 
 const navItems = [
   { to: "/dashboard", label: "总览", icon: LayoutDashboard },
@@ -18,7 +17,6 @@ const navItems = [
 
 export function Layout({ children }: { children: ReactNode }) {
   const [ver, setVer] = useState("");
-  const { latestVersion } = useUpdateChecker();
 
   useEffect(() => {
     getVersion().then(v => setVer("v" + v)).catch(() => setVer("v0.3.0"));
@@ -26,8 +24,6 @@ export function Layout({ children }: { children: ReactNode }) {
 
   // 全局数据同步：每 15 秒静默拉取所有数据写入缓存
   useGlobalSync();
-
-  const hasUpdate = latestVersion && latestVersion !== ver;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
@@ -64,12 +60,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <CoinSwitcher />
-            <span className={`hidden text-[10px] sm:inline ${hasUpdate ? "text-yellow-400" : "text-muted/30"}`}>
-              {ver}{hasUpdate ? ` → ${latestVersion}` : ""}
-            </span>
-            {hasUpdate && (
-              <span className="hidden text-[10px] text-yellow-400/50 sm:inline">更新可用</span>
-            )}
+            <span className="hidden text-[10px] text-muted/30 sm:inline">{ver}</span>
             <span className="hidden text-border sm:inline">│</span>
             <ThemeToggle />
           </div>
