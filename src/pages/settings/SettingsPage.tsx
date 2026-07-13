@@ -85,9 +85,27 @@ export function SettingsPage() {
           <span className="text-border">│</span>
           <span className="text-[10px] text-muted">系统配置</span>
         </div>
-        <Button size="sm" onClick={handleSave} disabled={loading}>
-          {loading ? "保存中…" : "保存设置"}
-        </Button>
+        <div className="flex items-center gap-3">
+          <span className="text-[10px] text-muted/60">PearlTools {ver}</span>
+          {latestVersion && latestVersion !== ver ? (
+            <>
+              <span className="text-[10px] text-yellow-400">→ {latestVersion}</span>
+              <Button variant="outline" size="sm" onClick={() => setUpdateDialogOpen(true)}>
+                立即更新
+              </Button>
+            </>
+          ) : updateStatus === "checking" ? (
+            <span className="text-[10px] text-muted">检查中...</span>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => checkForUpdates()}>
+              检查更新
+            </Button>
+          )}
+          <span className="text-border">│</span>
+          <Button size="sm" onClick={handleSave} disabled={loading}>
+            {loading ? "保存中…" : "保存设置"}
+          </Button>
+        </div>
       </div>
 
       {/* 内容区 */}
@@ -229,34 +247,6 @@ export function SettingsPage() {
                     <Label className="text-[10px] text-muted uppercase tracking-wider">数据目录</Label>
                     <Input value={cfgDir} disabled />
                     <p className="text-xs text-muted">config.toml / wallets.json 存放路径</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <p className="text-xs text-muted">PearlTools {ver}</p>
-                    {latestVersion && latestVersion !== ver ? (
-                      <span className="text-xs text-yellow-400">最新: {latestVersion}</span>
-                    ) : updateStatus === "checking" ? (
-                      <span className="text-xs text-muted">检查中...</span>
-                    ) : (
-                      <span className="text-xs text-muted">已是最新</span>
-                    )}
-                    {latestVersion && latestVersion !== ver ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setUpdateDialogOpen(true)}
-                      >
-                        立即更新
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => checkForUpdates()}
-                        disabled={updateStatus === "checking"}
-                      >
-                        {updateStatus === "checking" ? "检查中..." : "检查更新"}
-                      </Button>
-                    )}
                   </div>
                   <div className="flex items-center gap-3 pt-2 border-t border-border">
                     <p className="text-xs text-muted">首次引导</p>
