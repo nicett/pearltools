@@ -35,6 +35,7 @@ credentials.json
 
 # 开发工具状态
 .superpowers/
+.worktrees/
 
 # AI 开发工具
 opencode.json
