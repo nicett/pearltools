@@ -22,7 +22,6 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
   return (
     <Sonner
-      {...TOASTER_LAYOUT}
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
       richColors
@@ -42,6 +41,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       {...props}
+      {...TOASTER_LAYOUT}
     />
   )
 }
