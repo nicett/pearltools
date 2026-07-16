@@ -1,4 +1,5 @@
 use pearl_system::config::AppConfig;
+#[cfg(unix)]
 use std::fs;
 use tempfile::tempdir;
 

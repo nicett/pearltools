@@ -6,9 +6,9 @@ on:
     tags:
       - 'v*'
 
-# Release 需要写权限才能创建发布、上传产物
+# 默认只读；只有 release job 需要写权限
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # ─────────────────────────────────────────────
@@ -17,7 +17,7 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4  # 拉代码
+      - uses: actions/checkout@v6  # 拉代码
 
       # Tauri Linux 依赖：webkit2gtk（WebView）、libsoup（HTTP）、rsvg（图标）等
       - name: Install dependencies (ubuntu)
@@ -34,22 +34,30 @@ jobs:
           workspaces: .
 
       - name: Install pnpm                # 装 pnpm 包管理器
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js               # 装 Node 22 + 启用 pnpm 缓存
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
 
+      - name: Verify release metadata
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: pnpm verify:release
+
       - name: Install dependencies       # 前端依赖
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       # Rust 测试：单线程避免钱包并行竞争共享资源
       - name: Rust tests
         run: cargo test --workspace -- --test-threads=1
+
+      - name: Frontend tests
+        run: pnpm test --run
 
       # tsc 类型检查 + 构建前端（验证 TS 无错）
       - name: Frontend type check
@@ -72,16 +80,16 @@ jobs:
           # macOS → DMG
           - platform: macos-14
             target: aarch64-apple-darwin
-            bundles: dmg
+            bundles: dmg,app
           # Linux x64 → DEB
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            bundles: deb
+            bundles: deb,appimage
 
     runs-on: ${{ matrix.platform }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -102,18 +110,18 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libsoup-3.0-dev
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
 
       - name: Install dependencies       # 前端依赖
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Build frontend              # vite build → dist/
         run: pnpm build
@@ -139,19 +147,22 @@ jobs:
 
       # 上传产物到 Actions 暂存区（按 target 分桶命名）
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
-          # 多类型 glob 拼一起，没匹配上的仓库 ignore 不报错
+          # 每个平台至少必须上传一个产物；release job 再严格校验全部必需文件
           path: |
             target/${{ matrix.target }}/release/bundle/deb/*.deb
             target/${{ matrix.target }}/release/bundle/deb/*.deb.sig
+            target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            target/${{ matrix.target }}/release/bundle/appimage/*.AppImage.sig
             target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-            target/${{ matrix.target }}/release/bundle/dmg/*.dmg.sig
+            target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+            target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz.sig
             target/${{ matrix.target }}/release/bundle/nsis/*.exe
             target/${{ matrix.target }}/release/bundle/nsis/*.exe.sig
             target/${{ matrix.target }}/release/PearlTools-*-Windows-x86_64-portable.zip
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   # ─────────────────────────────────────────────
   # Job 3: 汇总产物 → Release（草稿）
@@ -160,10 +171,12 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       # 把 4 个 release-* 桶下载合并到同一目录
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: artifacts
           merge-multiple: true
@@ -173,21 +186,46 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}  # 如 v0.3.0
         run: |
-          set -euo pipefail           # 任意 asset 缺失即失败，不静默
-          VER="${TAG#v}"               # 去掉 v 前缀 → 0.3.0
+          set -euo pipefail
+          VER="${TAG#v}"
           mkdir -p release
-          # Windows x86_64 → .exe（NSIS 安装程序）
-          f=$(find artifacts -name '*-setup.exe' | head -1)
-          [ -n "$f" ] && cp "$f" "release/PearlTools-${VER}-Windows-x86_64-setup.exe" || echo "WARN: Windows setup.exe 缺失"
-          # Windows x86_64 → .zip（便携版，已在 build job 打好）
-          f=$(find artifacts -name "PearlTools-*-Windows-x86_64-portable.zip" | head -1)
-          [ -n "$f" ] && cp "$f" "release/PearlTools-${VER}-Windows-x86_64-portable.zip" || echo "WARN: Windows portable.zip 缺失"
-          # macOS → .dmg
-          f=$(find artifacts -name '*.dmg' | head -1)
-          [ -n "$f" ] && cp "$f" "release/PearlTools-${VER}-macOS.dmg" || echo "WARN: macOS dmg 缺失"
-          # Linux x86_64 → .deb
-          f=$(find artifacts -name '*.deb' | head -1)
-          [ -n "$f" ] && cp "$f" "release/PearlTools-${VER}-Linux-x86_64.deb" || echo "WARN: Linux deb 缺失"
+
+          require_one() {
+            local pattern="$1"
+            local label="$2"
+            mapfile -t matches < <(find artifacts -type f -name "$pattern")
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::Expected exactly one ${label}, found ${#matches[@]}"
+              printf '  %s\n' "${matches[@]:-}"
+              exit 1
+            fi
+            printf '%s' "${matches[0]}"
+          }
+
+          WIN_INSTALL=$(require_one '*-setup.exe' 'Windows NSIS installer')
+          WIN_PORTABLE=$(require_one 'PearlTools-*-Windows-x86_64-portable.zip' 'Windows portable archive')
+          MAC_INSTALL=$(require_one '*.dmg' 'macOS DMG')
+          MAC_UPDATE=$(require_one '*.app.tar.gz' 'macOS updater bundle')
+          LINUX_INSTALL=$(require_one '*.deb' 'Linux DEB')
+          LINUX_UPDATE=$(require_one '*.AppImage' 'Linux updater bundle')
+
+          for signed_file in "$WIN_INSTALL" "$MAC_UPDATE" "$LINUX_UPDATE"; do
+            if [ ! -s "${signed_file}.sig" ]; then
+              echo "::error::Missing or empty updater signature: ${signed_file}.sig"
+              exit 1
+            fi
+          done
+
+          cp "$WIN_INSTALL" "release/PearlTools-${VER}-Windows-x86_64-setup.exe"
+          cp "${WIN_INSTALL}.sig" "release/PearlTools-${VER}-Windows-x86_64-setup.exe.sig"
+          cp "$WIN_PORTABLE" "release/PearlTools-${VER}-Windows-x86_64-portable.zip"
+          cp "$MAC_INSTALL" "release/PearlTools-${VER}-macOS.dmg"
+          cp "$MAC_UPDATE" "release/PearlTools-${VER}-macOS-aarch64.app.tar.gz"
+          cp "${MAC_UPDATE}.sig" "release/PearlTools-${VER}-macOS-aarch64.app.tar.gz.sig"
+          cp "$LINUX_INSTALL" "release/PearlTools-${VER}-Linux-x86_64.deb"
+          cp "$LINUX_UPDATE" "release/PearlTools-${VER}-Linux-x86_64.AppImage"
+          cp "${LINUX_UPDATE}.sig" "release/PearlTools-${VER}-Linux-x86_64.AppImage.sig"
+
           echo "=== Final release assets ==="
           ls -la release/
 
@@ -219,9 +257,16 @@ jobs:
 
           # 读取各平台签名（.sig 文件内容为单行 base64 签名）
           # -print -quit 仅取首个匹配，避免多平台 artifact 混淆
-          WIN_SIG=$(find artifacts -name '*-setup.exe.sig' -print -quit 2>/dev/null | xargs -r cat | tr -d '\n\r' || echo "")
-          MAC_SIG=$(find artifacts -name '*.dmg.sig' -print -quit 2>/dev/null | xargs -r cat | tr -d '\n\r' || echo "")
-          LINUX_SIG=$(find artifacts -name '*.deb.sig' -print -quit 2>/dev/null | xargs -r cat | tr -d '\n\r' || echo "")
+          WIN_SIG=$(cat "release/PearlTools-${VER}-Windows-x86_64-setup.exe.sig" | tr -d '\n\r')
+          MAC_SIG=$(cat "release/PearlTools-${VER}-macOS-aarch64.app.tar.gz.sig" | tr -d '\n\r')
+          LINUX_SIG=$(cat "release/PearlTools-${VER}-Linux-x86_64.AppImage.sig" | tr -d '\n\r')
+
+          for signature in "$WIN_SIG" "$MAC_SIG" "$LINUX_SIG"; do
+            if [ -z "$signature" ]; then
+              echo "::error::Updater signature must not be empty"
+              exit 1
+            fi
+          done
 
           # 获取 Release body（已由 generate_release_notes 自动生成）
           NOTES=$(gh release view "${TAG}" --repo "${REPO}" --json body -q .body)
@@ -235,8 +280,8 @@ jobs:
             --arg mac_sig "${MAC_SIG}" \
             --arg linux_sig "${LINUX_SIG}" \
             --arg win_url "${BASE}/PearlTools-${VER}-Windows-x86_64-setup.exe" \
-            --arg mac_url "${BASE}/PearlTools-${VER}-macOS.dmg" \
-            --arg linux_url "${BASE}/PearlTools-${VER}-Linux-x86_64.deb" \
+            --arg mac_url "${BASE}/PearlTools-${VER}-macOS-aarch64.app.tar.gz" \
+            --arg linux_url "${BASE}/PearlTools-${VER}-Linux-x86_64.AppImage" \
             '{
               version: $ver,
               notes: $notes,
@@ -247,6 +292,13 @@ jobs:
                 "linux-x86_64": { signature: $linux_sig, url: $linux_url }
               }
             }' > release/latest.json
+
+          jq -e '
+            .version != "" and
+            (.platforms | length == 3) and
+            ([.platforms[].signature | length > 0] | all) and
+            ([.platforms[].url | startswith("https://")] | all)
+          ' release/latest.json > /dev/null
 
           echo "=== latest.json ==="
           cat release/latest.json

@@ -27,24 +27,24 @@ pnpm dev
 pnpm tauri build
 ```
 
-构建产物位于 `src-tauri/target/release/bundle/`。
+本项目是 Cargo workspace，构建产物位于仓库根目录的 `target/release/bundle/`。
 
 Tauri 构建是**平台原生**的——在哪个系统上运行，就生成该系统的安装包。
 
 ### Windows
 
 产物：
-- `src-tauri/target/release/bundle/msi/PearlTools_0.1.0_x64_en-US.msi` — MSI 安装包
-- `src-tauri/target/release/bundle/nsis/PearlTools_0.1.0_x64-setup.exe` — NSIS 安装程序
-- `src-tauri/target/release/PearlTools.exe` — 便携版（无需安装）
+- `target/release/bundle/msi/PearlTools_<version>_x64_en-US.msi` — MSI 安装包
+- `target/release/bundle/nsis/PearlTools_<version>_x64-setup.exe` — NSIS 安装程序
+- `target/release/PearlTools.exe` — 便携版（无需安装）
 
 **便携版打包**：
 
 ```powershell
-$version = "0.1.0"
+$version = "<version>"
 $dist = "PearlTools-Portable-v$version"
 New-Item -ItemType Directory -Force -Path $dist
-Copy-Item "src-tauri/target/release/PearlTools.exe" $dist
+Copy-Item "target/release/PearlTools.exe" $dist
 Compress-Archive -Path $dist -DestinationPath "$dist.zip" -Force
 Remove-Item -Recurse $dist
 ```
@@ -54,8 +54,9 @@ Remove-Item -Recurse $dist
 ### macOS
 
 产物：
-- `src-tauri/target/release/bundle/dmg/PearlTools_0.1.0_aarch64.dmg` — Apple Silicon DMG
-- `src-tauri/target/release/bundle/macos/PearlTools.app` — 应用包
+- `target/release/bundle/dmg/PearlTools_<version>_aarch64.dmg` — Apple Silicon DMG
+- `target/release/bundle/macos/PearlTools.app` — 应用包
+- `target/release/bundle/macos/PearlTools.app.tar.gz` 及 `.sig` — Tauri 自动更新包
 
 Universal Binary（Intel + Apple Silicon）：
 ```bash
@@ -65,9 +66,9 @@ pnpm tauri build --target universal-apple-darwin
 ### Linux
 
 产物：
-- `src-tauri/target/release/bundle/deb/pearltools_0.1.0_amd64.deb` — Debian/Ubuntu
-- `src-tauri/target/release/bundle/rpm/pearltools-0.1.0-1.x86_64.rpm` — Fedora/RHEL
-- `src-tauri/target/release/bundle/appimage/pearltools_0.1.0_amd64.AppImage` — 通用 AppImage
+- `target/release/bundle/deb/pearltools_<version>_amd64.deb` — Debian/Ubuntu
+- `target/release/bundle/rpm/pearltools-<version>-1.x86_64.rpm` — Fedora/RHEL
+- `target/release/bundle/appimage/pearltools_<version>_amd64.AppImage` 及 `.sig` — 通用 AppImage/自动更新包
 
 ## CI/CD
 
@@ -78,7 +79,7 @@ pnpm tauri build --target universal-apple-darwin
 ```json
 {
   "productName": "PearlTools",
-  "version": "0.1.0",
+  "version": "<version>",
   "identifier": "com.pearltools.app",
   "bundle": {
     "active": true,
@@ -111,12 +112,21 @@ pnpm tauri signer generate -w ~/.tauri/pearltools.key
 
 ### CI 发布流程
 
-推送 `v*` tag 触发 `build.yml`，release job 顺序如下：
+推送 `v*` tag 触发 `build.yml`，流程如下：
 
-1. 下载三平台构建产物（含 `.exe`/`.dmg`/`.deb` 及对应 `.sig` 签名文件）
-2. 创建 GitHub Release（草稿），`generate_release_notes` 自动生成 changelog
-3. 读取各平台 `.sig` 签名 + Release body，用 `jq` 生成 `latest.json`（含真实签名与更新日志）
-4. 上传 `latest.json` 到 Release
+1. 校验 tag 与 npm、Tauri、Cargo/Cargo.lock、CHANGELOG 和中英文 README 版本一致，运行 Rust/前端测试与构建
+2. 构建三平台手动安装包和更新包：Windows `.exe`、macOS `.app.tar.gz`、Linux `.AppImage`，并保留 DMG/DEB
+3. 严格检查每个必需产物和 `.sig`；缺失或空签名会立即终止发布
+4. 创建 GitHub Release（草稿），`generate_release_notes` 生成 Release body
+5. 用三平台真实签名与对应更新包 URL 生成并校验 `latest.json`，然后上传到 Release
+
+### 版本发布清单
+
+1. 同步更新 `package.json`、`src-tauri/tauri.conf.json`、`Cargo.toml` 的版本，并让 Cargo 更新 `Cargo.lock`
+2. 在 `CHANGELOG.md` 顶部增加带日期的新版本记录
+3. 同步中英文 README 版本徽章以及发布/构建文档
+4. 运行 `pnpm verify:release`、`pnpm test --run`、`pnpm build` 和 `cargo test --workspace -- --test-threads=1`
+5. 确认发布提交后再创建完全匹配的 `v<version>` tag；不要重用已有 tag
 
 ### 客户端检查
 
@@ -127,7 +137,7 @@ pnpm tauri signer generate -w ~/.tauri/pearltools.key
 ## 测试
 
 ```bash
-# Rust（28 个测试套件）
+# Rust
 cargo test --workspace
 
 # Rust 代码检查
@@ -135,6 +145,10 @@ cargo clippy --workspace --all-targets
 
 # 前端类型检查 + 构建
 pnpm build
+
+# 前端回归测试 + 发布元数据校验
+pnpm test --run
+pnpm verify:release
 ```
 
 ### 真实 API 烟测

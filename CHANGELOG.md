@@ -1,5 +1,25 @@
 ﻿# Changelog
 
+## v0.4.0 (2026-07-17)
+
+### Added
+- 发布元数据一致性检查，在 tag 构建前校验 npm、Tauri、Cargo/Cargo.lock、CHANGELOG 和中英文 README 版本
+- 前端回归测试纳入 GitHub Actions 发布闸门
+
+### Fixed
+- PRL 钱包首次加载余额不正确，必须先切到 MDL 再切回 PRL 才刷新的问题
+- PRL/MDL 币种切换的竞态与失败回滚问题，只在后端确认成功后提交 UI 状态
+- 交易已广播但尚未确认时 pending 扣减丢失，防止用户将未确认转账金额误认为可用余额继续发送
+- Blockbook 余额与 UTXO 同步对超时、HTTP 错误、异常响应、广播失败和金额精度的处理不一致
+- Toast 被页面覆盖、位置偏移以及币种切换成功/失败提示不准确
+- macOS 更新清单使用不存在的 `.dmg.sig`，导致 `latest.json` 签名为空、自动更新校验必然失败
+
+### Changed
+- PRL/MDL 切换改为原子提交，统一钱包缓存、当前币种和页面查询的更新时序
+- pending 转账按币种持久化并与 confirmed/unconfirmed 余额对账，数据不完整时采用 fail-closed 策略
+- GitHub Actions 升级到 Node 24 兼容的官方 action，并对缺失产物或空签名直接终止发布
+- macOS 自动更新改用 Tauri 2 支持的 `.app.tar.gz`，Linux 自动更新改用 AppImage；DMG/DEB 仍作为手动安装包发布
+
 ## v0.3.9 (2026-07-13)
 
 ### Fixed
