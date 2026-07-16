@@ -56,6 +56,11 @@ export interface TransactionListResponse {
   transactions: TransactionResponse[];
 }
 
+export interface TransactionStatusResponse {
+  txid: string;
+  confirmations: number;
+}
+
 export interface UtxoResponse {
   txid: string;
   vout: number;
@@ -186,6 +191,12 @@ export const transactionsGet = (params?: {
   coin?: "prl" | "mdl";
 }): Promise<TransactionListResponse> =>
   invoke("transactions_get", params ?? {});
+
+export const transactionStatus = (params: {
+  txid: string;
+  coin: "prl" | "mdl";
+}): Promise<TransactionStatusResponse> =>
+  invoke("transaction_status", params);
 
 export const utxosGet = (): Promise<UtxoListResponse> =>
   invoke("utxos_get");

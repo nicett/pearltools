@@ -21,7 +21,6 @@ import {
   addressValidate,
   balanceGet,
   utxosGet,
-  transactionsGet,
   type TransactionPreview,
   type FeeEstimateResponse,
   type SendResponse,
@@ -47,26 +46,10 @@ export function SendPage() {
   const balanceQ = useQuery({ queryKey: ["wallet", "balance"], queryFn: balanceGet });
   const utxosQ = useQuery({ queryKey: ["wallet", "utxos"], queryFn: utxosGet });
   const configQ = useQuery({ queryKey: ["system", "config"], queryFn: configLoad });
-  const reconcileQ = useQuery({
-    queryKey: ["wallet", "transactions", "reconcile"],
-    queryFn: () => transactionsGet({ count: 50, skip: 0 }),
-    refetchInterval: 10_000,
-  });
   const addPending = usePendingSendStore((s) => s.addPending);
-  const reconcile = usePendingSendStore((s) => s.reconcile);
   const totalDeduction = usePendingSendStore((s) =>
     s.pending.filter((p) => (p.coin ?? "prl") === activeCoin).reduce((sum, p) => sum + p.amountSats, 0),
   );
-
-  // 双链独立 reconcile：当前链用缓存数据，另一链并行拉取，各自按 coin 清除 pending。
-  useEffect(() => {
-    if (!reconcileQ.data) return;
-    reconcile(reconcileQ.data.transactions, activeCoin);
-    const otherCoin = activeCoin === "prl" ? "mdl" : "prl";
-    transactionsGet({ count: 50, coin: otherCoin })
-      .then((otherData) => reconcile(otherData.transactions, otherCoin))
-      .catch(() => {});
-  }, [reconcileQ.data, activeCoin]); // eslint-disable-line
 
   const [toAddress, setToAddress] = useState("");
   const [amount, setAmount] = useState("");
@@ -183,7 +166,7 @@ export function SendPage() {
       const sentAtoms = Math.round((sentAmount + res.fee) * 1e8);
       addPending(res.txid, sentAtoms, activeCoin);
 
-      // ponytail: tx list refresh, pending cleared by reconcile on confirmations>0
+      // 全局同步按 txid 核对确认状态；确认且余额刷新成功后才释放 pending。
       setTimeout(() => {
         qc.invalidateQueries({ queryKey: ["wallet", "transactions"] });
       }, 5_000);

@@ -122,6 +122,12 @@ pub struct TransactionListResponse {
     pub transactions: Vec<TransactionResponse>,
 }
 
+#[derive(Serialize)]
+pub struct TransactionStatusResponse {
+    pub txid: String,
+    pub confirmations: u32,
+}
+
 #[derive(Deserialize)]
 pub struct SendRequest {
     pub to_address: String,
@@ -234,6 +240,63 @@ pub async fn list_transactions_for_coin(
     };
     let source = std::sync::Arc::new(DataSource::Blockbook(BlockbookClient::new(&base_url)));
     fetch_transactions(wallet, &source, &query).await
+}
+
+fn validate_txid(txid: &str) -> Result<(), WalletError> {
+    if txid.len() == 64 && txid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(WalletError::Rpc("Invalid transaction id".to_string()))
+    }
+}
+
+fn parse_confirmations(data: &serde_json::Value) -> Result<u32, WalletError> {
+    let value = data
+        .get("confirmations")
+        .and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+        })
+        .ok_or_else(|| WalletError::Rpc("Transaction response has no confirmations".to_string()))?;
+
+    u32::try_from(value)
+        .map_err(|_| WalletError::Rpc("Transaction confirmation count is too large".to_string()))
+}
+
+/// Query one transaction without changing the process-wide active coin.
+///
+/// Pending reservations are fail-closed: any lookup or parsing error is
+/// returned to the frontend, which keeps the reservation instead of making
+/// possibly-spent funds available again.
+pub async fn transaction_status_for_coin(
+    state: &WalletState,
+    txid: String,
+    coin: Coin,
+) -> Result<TransactionStatusResponse, WalletError> {
+    validate_txid(&txid)?;
+    let base_url = {
+        let config = state.config.lock().unwrap();
+        match coin {
+            Coin::Prl => config.blockbook.mainnet_url.clone(),
+            Coin::Mdl => config.mdl.blockbook.mainnet_url.clone(),
+        }
+    };
+    if base_url.trim().is_empty() {
+        return Err(WalletError::NodeNotConnected(format!(
+            "{} Blockbook URL is not configured",
+            coin.symbol()
+        )));
+    }
+
+    let source = DataSource::Blockbook(BlockbookClient::new(&base_url));
+    let data = source
+        .get_json(&format!("/api/v1/tx/{txid}"))
+        .await
+        .map_err(|error| WalletError::Rpc(format!("Failed to get transaction status: {error}")))?;
+    let confirmations = parse_confirmations(&data)?;
+
+    Ok(TransactionStatusResponse { txid, confirmations })
 }
 
 /// 交易查询核心逻辑（与 coin/data_source 解耦，由调用方提供钱包和数据源）。
@@ -540,4 +603,33 @@ pub async fn estimate_fee(
             estimated_minutes: 2,
         },
     })
+}
+
+#[cfg(test)]
+mod transaction_status_tests {
+    use super::{parse_confirmations, validate_txid};
+    use serde_json::json;
+
+    #[test]
+    fn parses_numeric_and_string_confirmation_counts() {
+        assert_eq!(
+            parse_confirmations(&json!({ "confirmations": 7 })).unwrap(),
+            7
+        );
+        assert_eq!(
+            parse_confirmations(&json!({ "confirmations": "8" })).unwrap(),
+            8
+        );
+    }
+
+    #[test]
+    fn rejects_missing_confirmation_count() {
+        assert!(parse_confirmations(&json!({ "txid": "abc" })).is_err());
+    }
+
+    #[test]
+    fn validates_transaction_ids_before_building_a_request_path() {
+        assert!(validate_txid(&"a".repeat(64)).is_ok());
+        assert!(validate_txid("../not-a-transaction").is_err());
+    }
 }

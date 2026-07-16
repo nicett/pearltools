@@ -440,30 +440,41 @@ pub async fn get_balance(
 
     match &wallet.secret {
         Secret::Wif(wif) => {
-            if let Ok(privkey) = wif_to_private_key(wif) {
-                if let Ok(address) = private_key_to_address(&privkey, coin) {
-                    if let Ok(info) = source.get_address_info(&address).await {
-                        total_balance += info.balance;
-                        total_unconfirmed += info.unconfirmed_balance;
-                    }
-                }
-            }
+            let privkey = wif_to_private_key(wif)
+                .map_err(|error| WalletError::Internal(anyhow::anyhow!("Invalid WIF: {error}")))?;
+            let address = private_key_to_address(&privkey, coin).map_err(|error| {
+                WalletError::Internal(anyhow::anyhow!("Failed to derive address: {error}"))
+            })?;
+            let info = source.get_address_info(&address).await.map_err(|error| {
+                WalletError::Rpc(format!("Failed to get balance for {address}: {error}"))
+            })?;
+            total_balance += info.balance;
+            total_unconfirmed += info.unconfirmed_balance;
         }
         Secret::Mnemonic(mnemonic) => {
             // 外部链（收款地址）+ 内部链（找零地址）都要查询
             for i in 0..wallet.address_count {
-                if let Ok(address) = derive_address(mnemonic, coin, i) {
-                    if let Ok(info) = source.get_address_info(&address).await {
-                        total_balance += info.balance;
-                        total_unconfirmed += info.unconfirmed_balance;
-                    }
-                }
-                if let Ok(change_addr) = derive_change_address(mnemonic, coin, i) {
-                    if let Ok(info) = source.get_address_info(&change_addr).await {
-                        total_balance += info.balance;
-                        total_unconfirmed += info.unconfirmed_balance;
-                    }
-                }
+                let address = derive_address(mnemonic, coin, i).map_err(|error| {
+                    WalletError::Internal(anyhow::anyhow!(
+                        "Failed to derive address {i}: {error}"
+                    ))
+                })?;
+                let info = source.get_address_info(&address).await.map_err(|error| {
+                    WalletError::Rpc(format!("Failed to get balance for {address}: {error}"))
+                })?;
+                total_balance += info.balance;
+                total_unconfirmed += info.unconfirmed_balance;
+
+                let change_addr = derive_change_address(mnemonic, coin, i).map_err(|error| {
+                    WalletError::Internal(anyhow::anyhow!(
+                        "Failed to derive change address {i}: {error}"
+                    ))
+                })?;
+                let info = source.get_address_info(&change_addr).await.map_err(|error| {
+                    WalletError::Rpc(format!("Failed to get balance for {change_addr}: {error}"))
+                })?;
+                total_balance += info.balance;
+                total_unconfirmed += info.unconfirmed_balance;
             }
         }
     }

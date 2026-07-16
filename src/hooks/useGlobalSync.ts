@@ -7,6 +7,7 @@ import { configLoad } from "@/api/system";
 import { log } from "@/api/log";
 import { useCoinStore } from "@/store/coin";
 import { coinToMarket } from "@/api/coin";
+import { reconcilePendingTransactions } from "@/lib/pendingTransactions";
 
 const SYNC_INTERVAL = 15_000;
 
@@ -34,6 +35,25 @@ export function useGlobalSync() {
       syncCountRef.current++;
       const syncId = syncCountRef.current;
       try {
+        // 先确认交易，再刷新链上余额，最后才释放本地预扣。任一步失败都继续预扣。
+        try {
+          await reconcilePendingTransactions(async () => {
+            await qc.cancelQueries({
+              queryKey: ["wallet", "balance"],
+              exact: true,
+            });
+            await qc.fetchQuery({
+              queryKey: ["wallet", "balance"],
+              queryFn: balanceGet,
+              staleTime: 0,
+            });
+          });
+        } catch (error) {
+          log.warn("pending 交易核对失败，继续保留余额预扣", {
+            error: String(error),
+          });
+        }
+
         // 钱包模块始终拉取（后端按 active_coin 路由到对应币 Blockbook）
         const walletTasks = [
           qc.fetchQuery({ queryKey: ["wallet", "balance"], queryFn: balanceGet }),
@@ -50,7 +70,11 @@ export function useGlobalSync() {
           qc.fetchQuery({ queryKey: ["exchange", "trades", market], queryFn: () => exchangeTrades({ market, limit: 100 }) }),
         ];
 
-        const results = await Promise.allSettled([...walletTasks, ...exchangeTasks, configTask]);
+        const results = await Promise.allSettled([
+          ...walletTasks,
+          ...exchangeTasks,
+          configTask,
+        ]);
         const failures = results.filter((r) => r.status === "rejected");
         if (failures.length > 0) {
           log.warn(`同步 #${syncId}: ${failures.length} 个请求失败`);

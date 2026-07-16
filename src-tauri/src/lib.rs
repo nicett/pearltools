@@ -105,6 +105,7 @@ pub fn run() {
             commands::wallet::address_validate,
             commands::wallet::balance_get,
             commands::wallet::transactions_get,
+            commands::wallet::transaction_status,
             commands::wallet::utxos_get,
             commands::wallet::fee_estimate,
             commands::wallet::send_preview,

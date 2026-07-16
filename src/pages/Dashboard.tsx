@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Amount } from "@/components/Amount";
@@ -55,19 +55,9 @@ export function Dashboard() {
   // 冷钱包数据
   const balanceQ = useQuery({ queryKey: ["wallet", "balance"], queryFn: balanceGet });
   const totalDeduction = usePendingSendStore((s) => s.pending.filter((p) => (p.coin ?? "prl") === activeCoin).reduce((sum, p) => sum + p.amountSats, 0));
-  const reconcile = usePendingSendStore((s) => s.reconcile);
 
   const addrQ = useQuery({ queryKey: ["wallet", "addresses"], queryFn: addressList });
   const txQ = useQuery({ queryKey: ["wallet", "transactions", 1, 8], queryFn: () => transactionsGet({ count: 8, skip: 0 }) });
-
-  useEffect(() => {
-    if (!txQ.data) return;
-    reconcile(txQ.data.transactions, activeCoin);
-    const otherCoin = activeCoin === "prl" ? "mdl" : "prl";
-    transactionsGet({ count: 50, coin: otherCoin })
-      .then((otherData) => reconcile(otherData.transactions, otherCoin))
-      .catch(() => {});
-  }, [txQ.data, activeCoin]); // eslint-disable-line
 
   // 交易所数据
   const tickerQ = useQuery({ queryKey: ["exchange", "ticker", market], queryFn: () => exchangeTicker(market) });

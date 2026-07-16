@@ -27,7 +27,7 @@ impl BlockbookClient {
 
     pub async fn get_json(&self, path: &str) -> Result<Value> {
         let url = format!("{}{}", self.base_url, path);
-        let resp = self.client.get(&url).send().await?;
+        let resp = self.client.get(&url).send().await?.error_for_status()?;
         let data: Value = resp.json().await?;
         if let Some(error) = data.get("error") {
             return Err(anyhow!("Blockbook error: {}", error));
@@ -60,18 +60,9 @@ impl BlockbookClient {
 
     pub async fn get_address_info(&self, address: &str) -> Result<AddressInfo> {
         let data = self.get_json(&format!("/api/v1/address/{}", address)).await?;
-        
-        let balance = data.get("balance")
-            .and_then(|v| v.as_str())
-            .and_then(|s| s.parse::<f64>().ok())
-            .map(|f| (f * 100_000_000.0) as u64)
-            .unwrap_or(0);
-        
-        let unconfirmed = data.get("unconfirmedBalance")
-            .and_then(|v| v.as_str())
-            .and_then(|s| s.parse::<f64>().ok())
-            .map(|f| (f * 100_000_000.0) as u64)
-            .unwrap_or(0);
+
+        let balance = parse_coin_amount(&data, "balance")?;
+        let unconfirmed = parse_coin_amount(&data, "unconfirmedBalance")?;
         
         let tx_count = data.get("txs")
             .or(data.get("txApperances"))
@@ -175,5 +166,49 @@ impl BlockbookClient {
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
         Ok(height)
+    }
+}
+
+fn parse_coin_amount(data: &Value, field: &str) -> Result<u64> {
+    let raw = data
+        .get(field)
+        .ok_or_else(|| anyhow!("Blockbook response missing {field}"))?;
+    let coins = raw
+        .as_str()
+        .and_then(|text| text.parse::<f64>().ok())
+        .or_else(|| raw.as_f64())
+        .ok_or_else(|| anyhow!("Blockbook response has invalid {field}"))?;
+    if !coins.is_finite() {
+        return Err(anyhow!("Blockbook response has invalid {field}"));
+    }
+
+    // Negative unconfirmed balances represent outgoing mempool transactions;
+    // AddressInfo keeps the legacy unsigned shape, so clamp them to zero.
+    Ok((coins.max(0.0) * 100_000_000.0) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_coin_amount;
+    use serde_json::json;
+
+    #[test]
+    fn parses_string_and_numeric_coin_amounts() {
+        assert_eq!(
+            parse_coin_amount(&json!({ "balance": "1.25" }), "balance").unwrap(),
+            125_000_000
+        );
+        assert_eq!(
+            parse_coin_amount(&json!({ "balance": 2.5 }), "balance").unwrap(),
+            250_000_000
+        );
+    }
+
+    #[test]
+    fn rejects_missing_or_invalid_amounts_instead_of_returning_zero() {
+        assert!(parse_coin_amount(&json!({}), "balance").is_err());
+        assert!(
+            parse_coin_amount(&json!({ "balance": "not-a-number" }), "balance").is_err()
+        );
     }
 }

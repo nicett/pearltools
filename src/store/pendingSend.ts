@@ -26,14 +26,15 @@ export const usePendingSendStore = create<PendingSendState>()(
           return { pending: [...s.pending, { txid, amountSats: sats, coin }] };
         }),
       reconcile: (txs, coin) =>
-        set((s) => ({
-          pending: s.pending.filter(
+        set((s) => {
+          const pending = s.pending.filter(
             (p) =>
               // 旧 persist 数据无 coin 字段 → 兜底视为 "prl"（之前只有 PRL 能发送）
               !((p.coin ?? "prl") === coin &&
                 txs.some((t) => t.txid === p.txid && t.confirmations > 0)),
-          ),
-        })),
+          );
+          return pending.length === s.pending.length ? s : { pending };
+        }),
     }),
     { name: "pending-send-store" },
   ),

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -84,17 +84,6 @@ export function WalletPage() {
   });
 
   const totalDeduction = usePendingSendStore((s) => s.pending.filter((p) => (p.coin ?? "prl") === activeCoin).reduce((sum, p) => sum + p.amountSats, 0));
-  const reconcile = usePendingSendStore((s) => s.reconcile);
-
-  // 双链独立 reconcile：当前链用缓存数据，另一链并行拉取，各自按 coin 清除 pending。
-  useEffect(() => {
-    if (!txQ.data) return;
-    reconcile(txQ.data.transactions, activeCoin);
-    const otherCoin = activeCoin === "prl" ? "mdl" : "prl";
-    transactionsGet({ count: 50, coin: otherCoin })
-      .then((otherData) => reconcile(otherData.transactions, otherCoin))
-      .catch(() => {});
-  }, [txQ.data, activeCoin]); // eslint-disable-line
 
   const wallets = walletsQ.data?.wallets ?? [];
   const activeId = walletsQ.data?.active_wallet_id ?? null;

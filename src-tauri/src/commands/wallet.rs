@@ -161,6 +161,20 @@ pub async fn transactions_get(
 }
 
 #[tauri::command]
+pub async fn transaction_status(
+    state: State<'_, WalletState>,
+    txid: String,
+    coin: String,
+) -> Result<api::transaction::TransactionStatusResponse, WalletError> {
+    let coin = match coin.as_str() {
+        "prl" => Coin::Prl,
+        "mdl" => Coin::Mdl,
+        _ => return Err(WalletError::Rpc(format!("Unsupported coin: {coin}"))),
+    };
+    api::transaction::transaction_status_for_coin(&state, txid, coin).await
+}
+
+#[tauri::command]
 pub async fn utxos_get(
     state: State<'_, WalletState>,
 ) -> Result<api::transaction::UtxoListResponse, WalletError> {
