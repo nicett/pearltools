@@ -17,7 +17,7 @@
 ### Changed
 - PRL/MDL 切换改为原子提交，统一钱包缓存、当前币种和页面查询的更新时序
 - pending 转账按币种持久化并与 confirmed/unconfirmed 余额对账，数据不完整时采用 fail-closed 策略
-- GitHub Actions 升级到 Node 24 兼容的官方 action，并对缺失产物或空签名直接终止发布
+- GitHub Actions 升级到 Node 24 兼容的官方 action，对缺失产物或空签名直接终止发布，仅在更新清单上传成功后自动将草稿转为正式 Release
 - macOS 自动更新改用 Tauri 2 支持的 `.app.tar.gz`，Linux 自动更新改用 AppImage；DMG/DEB 仍作为手动安装包发布
 
 ## v0.3.9 (2026-07-13)

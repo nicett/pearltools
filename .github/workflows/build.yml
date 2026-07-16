@@ -165,7 +165,7 @@ jobs:
           if-no-files-found: error
 
   # ─────────────────────────────────────────────
-  # Job 3: 汇总产物 → Release（草稿）
+  # Job 3: 汇总产物 → 校验更新清单 → 正式发布
   # needs: build → 4 矩阵全过才执行
   # ─────────────────────────────────────────────
   release:
@@ -310,3 +310,11 @@ jobs:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${TAG}" release/latest.json --repo "${REPO}" --clobber
+
+      # 只有三平台产物、签名和 latest.json 全部成功后才对外发布
+      - name: Publish GitHub Release
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${TAG}" --repo "${REPO}" --draft=false --latest

@@ -117,8 +117,8 @@ pnpm tauri signer generate -w ~/.tauri/pearltools.key
 1. 校验 tag 与 npm、Tauri、Cargo/Cargo.lock、CHANGELOG 和中英文 README 版本一致，运行 Rust/前端测试与构建
 2. 构建三平台手动安装包和更新包：Windows `.exe`、macOS `.app.tar.gz`、Linux `.AppImage`，并保留 DMG/DEB
 3. 严格检查每个必需产物和 `.sig`；缺失或空签名会立即终止发布
-4. 创建 GitHub Release（草稿），`generate_release_notes` 生成 Release body
-5. 用三平台真实签名与对应更新包 URL 生成并校验 `latest.json`，然后上传到 Release
+4. 创建 GitHub Release 草稿，`generate_release_notes` 生成 Release body
+5. 用三平台真实签名与对应更新包 URL 生成并校验 `latest.json`；上传成功后才将草稿转为正式 Release
 
 ### 版本发布清单
 

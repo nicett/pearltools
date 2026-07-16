@@ -118,7 +118,7 @@ Pushing a `v*` tag triggers `build.yml`. The workflow runs as follows:
 2. Build manual installers and updater bundles for all platforms: Windows `.exe`, macOS `.app.tar.gz`, and Linux `.AppImage`, while retaining DMG/DEB installers
 3. Strictly require every expected artifact and non-empty `.sig`; abort the release if anything is missing
 4. Create a draft GitHub Release and generate its Release body
-5. Generate and validate `latest.json` with the three real signatures and matching updater bundle URLs, then upload it to the Release
+5. Generate and validate `latest.json` with the three real signatures and matching updater bundle URLs; publish the draft only after the manifest upload succeeds
 
 ### Release Checklist
 
