@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useCoinStore } from "@/store/coin";
 import { coinSwitch } from "@/api/wallet";
 import { useQueryClient } from "@tanstack/react-query";
@@ -13,9 +14,11 @@ export function CoinSwitcher() {
   const setActiveCoin = useCoinStore((s) => s.setActiveCoin);
   const setSwitching = useCoinStore((s) => s.setSwitching);
   const qc = useQueryClient();
+  const switchingRef = useRef(false);
 
   const switchTo = async (coin: "prl" | "mdl") => {
-    if (coin === activeCoin || isSwitching) return;
+    if (coin === activeCoin || isSwitching || switchingRef.current) return;
+    switchingRef.current = true;
     setSwitching(true);
     try {
       await qc.cancelQueries({ queryKey: ["wallet"] });
@@ -28,6 +31,7 @@ export function CoinSwitcher() {
       void qc.invalidateQueries({ queryKey: ["wallet"] }).catch(() => {});
       toast.error("币种切换失败", { description: errMsg(error) });
     } finally {
+      switchingRef.current = false;
       setSwitching(false);
     }
   };

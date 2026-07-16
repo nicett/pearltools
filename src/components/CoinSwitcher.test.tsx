@@ -128,4 +128,43 @@ describe("CoinSwitcher", () => {
       description: "节点不可用",
     });
   });
+
+  it("issues only one command for rapid repeated clicks", async () => {
+    const pending = deferred<string>();
+    mocks.coinSwitch.mockReturnValue(pending.promise);
+    const queryClient = new QueryClient();
+    vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue();
+    renderSwitcher(queryClient);
+
+    await act(async () => {
+      button("mdl").click();
+      button("mdl").click();
+      await Promise.resolve();
+    });
+
+    expect(mocks.coinSwitch).toHaveBeenCalledTimes(1);
+
+    pending.resolve("mdl");
+    await act(async () => {
+      await pending.promise;
+      await Promise.resolve();
+    });
+  });
+
+  it("does nothing when the selected coin is clicked", () => {
+    const queryClient = new QueryClient();
+    const cancel = vi.spyOn(queryClient, "cancelQueries");
+    renderSwitcher(queryClient);
+
+    act(() => button("prl").click());
+
+    expect(cancel).not.toHaveBeenCalled();
+    expect(mocks.coinSwitch).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(useCoinStore.getState()).toMatchObject({
+      activeCoin: "prl",
+      isSwitching: false,
+    });
+  });
 });
