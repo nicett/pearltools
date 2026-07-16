@@ -31,13 +31,18 @@ export function useGlobalSync() {
   useEffect(() => {
     if (isSwitching) return;
     const market = coinToMarket(activeCoin);
+    let stopped = false;
+    let syncInFlight = false;
     const sync = async () => {
+      if (stopped || syncInFlight) return;
+      syncInFlight = true;
       syncCountRef.current++;
       const syncId = syncCountRef.current;
       try {
         // 先确认交易，再刷新链上余额，最后才释放本地预扣。任一步失败都继续预扣。
         try {
           await reconcilePendingTransactions(async () => {
+            if (stopped) throw new Error("global sync stopped");
             await qc.cancelQueries({
               queryKey: ["wallet", "balance"],
               exact: true,
@@ -49,10 +54,13 @@ export function useGlobalSync() {
             });
           });
         } catch (error) {
-          log.warn("pending 交易核对失败，继续保留余额预扣", {
-            error: String(error),
-          });
+          if (!stopped) {
+            log.warn("pending 交易核对失败，继续保留余额预扣", {
+              error: String(error),
+            });
+          }
         }
+        if (stopped) return;
 
         // 钱包模块始终拉取（后端按 active_coin 路由到对应币 Blockbook）
         const walletTasks = [
@@ -79,6 +87,7 @@ export function useGlobalSync() {
         if (failures.length > 0) {
           log.warn(`同步 #${syncId}: ${failures.length} 个请求失败`);
         }
+        if (stopped) return;
 
         // 矿池数据：PRL 链数据 + MDL 链 overview（复用 default_address，双链同时拉取）
         const config = qc.getQueryData<ReturnType<typeof configLoad> extends Promise<infer T> ? T : never>(["system", "config"]);
@@ -94,7 +103,11 @@ export function useGlobalSync() {
           ]);
         }
       } catch (e) {
-        log.error(`同步 #${syncId} 异常`, { error: String(e) });
+        if (!stopped) {
+          log.error(`同步 #${syncId} 异常`, { error: String(e) });
+        }
+      } finally {
+        syncInFlight = false;
       }
     };
 
@@ -105,6 +118,7 @@ export function useGlobalSync() {
     timerRef.current = setInterval(sync, SYNC_INTERVAL);
 
     return () => {
+      stopped = true;
       if (timerRef.current) {
         clearInterval(timerRef.current);
       }

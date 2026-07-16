@@ -1,8 +1,11 @@
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde_json::Value;
+use std::time::Duration;
 
 use super::{AddressInfo, BroadcastResult, FeeEstimate, SourceStatus, SourceType, UtxoInfo};
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 // ponytail: MDL Blockbook (explorer.modeloslab.xyz) 字段与 PRL 探针对齐结论
 // —— /api/v1/address balance/unconfirmedBalance 为字符串；txs 字段缺失，get_address_info 已有 .or(txApperances) 兜底
@@ -20,7 +23,10 @@ pub struct BlockbookClient {
 impl BlockbookClient {
     pub fn new(url: &str) -> Self {
         Self {
-            client: Client::new(),
+            client: Client::builder()
+                .timeout(REQUEST_TIMEOUT)
+                .build()
+                .expect("valid Blockbook HTTP client configuration"),
             base_url: url.to_string(),
         }
     }
@@ -29,7 +35,7 @@ impl BlockbookClient {
         let url = format!("{}{}", self.base_url, path);
         let resp = self.client.get(&url).send().await?.error_for_status()?;
         let data: Value = resp.json().await?;
-        if let Some(error) = data.get("error") {
+        if let Some(error) = data.get("error").filter(|error| !error.is_null()) {
             return Err(anyhow!("Blockbook error: {}", error));
         }
         Ok(data)
@@ -42,7 +48,8 @@ impl BlockbookClient {
             .header("Content-Type", "text/plain")
             .body(body.to_string())
             .send()
-            .await?;
+            .await?
+            .error_for_status()?;
         let data: Value = resp.json().await?;
         Ok(data)
     }
@@ -79,32 +86,7 @@ impl BlockbookClient {
 
     pub async fn get_utxos(&self, address: &str) -> Result<Vec<UtxoInfo>> {
         let data = self.get_json(&format!("/api/v1/utxo/{}", address)).await?;
-        
-        let utxos = data.as_array()
-            .unwrap_or(&vec![])
-            .iter()
-            .map(|u| {
-                // Try "satoshis" field first, then parse "value" as PRL
-                let amount = u.get("satoshis")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or_else(|| {
-                        u.get("value")
-                            .and_then(|v| v.as_str())
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .map(|f| (f * 100_000_000.0) as u64)
-                            .unwrap_or(0)
-                    });
-                
-                UtxoInfo {
-                    txid: u.get("txid").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    vout: u.get("vout").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-                    amount,
-                    confirmations: u.get("confirmations").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-                }
-            })
-            .collect();
-
-        Ok(utxos)
+        parse_utxos(&data)
     }
 
     pub async fn estimate_fee(&self) -> Result<FeeEstimate> {
@@ -137,26 +119,7 @@ impl BlockbookClient {
 
     pub async fn broadcast(&self, tx_hex: &str) -> Result<BroadcastResult> {
         let data = self.post_raw("/api/v1/sendtx/", tx_hex).await?;
-        
-        if let Some(error) = data.get("error") {
-            let error_msg = error.as_str().unwrap_or("Unknown error").to_string();
-            return Ok(BroadcastResult {
-                txid: String::new(),
-                success: false,
-                error: Some(error_msg),
-            });
-        }
-
-        let txid = data.get("result")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-
-        Ok(BroadcastResult {
-            txid,
-            success: true,
-            error: None,
-        })
+        parse_broadcast_response(&data)
     }
 
     pub async fn get_block_height(&self) -> Result<u64> {
@@ -184,12 +147,105 @@ fn parse_coin_amount(data: &Value, field: &str) -> Result<u64> {
 
     // Negative unconfirmed balances represent outgoing mempool transactions;
     // AddressInfo keeps the legacy unsigned shape, so clamp them to zero.
-    Ok((coins.max(0.0) * 100_000_000.0) as u64)
+    if coins < 0.0 {
+        if field == "unconfirmedBalance" {
+            return Ok(0);
+        }
+        return Err(anyhow!("Blockbook response has negative {field}"));
+    }
+    let atoms = (coins * 100_000_000.0).round();
+    if atoms > u64::MAX as f64 {
+        return Err(anyhow!("Blockbook response {field} is too large"));
+    }
+    Ok(atoms as u64)
+}
+
+fn parse_u64(value: &Value, field: &str) -> Result<u64> {
+    value
+        .as_u64()
+        .or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+        .ok_or_else(|| anyhow!("Blockbook response has invalid {field}"))
+}
+
+fn valid_txid(txid: &str) -> bool {
+    txid.len() == 64 && txid.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn parse_utxos(data: &Value) -> Result<Vec<UtxoInfo>> {
+    let entries = data
+        .as_array()
+        .ok_or_else(|| anyhow!("Blockbook UTXO response is not an array"))?;
+
+    entries
+        .iter()
+        .map(|entry| {
+            let txid = entry
+                .get("txid")
+                .and_then(Value::as_str)
+                .filter(|txid| valid_txid(txid))
+                .ok_or_else(|| anyhow!("Blockbook UTXO has invalid txid"))?;
+            let vout = u32::try_from(parse_u64(
+                entry
+                    .get("vout")
+                    .ok_or_else(|| anyhow!("Blockbook UTXO missing vout"))?,
+                "vout",
+            )?)
+            .map_err(|_| anyhow!("Blockbook UTXO vout is too large"))?;
+            let amount = if let Some(satoshis) = entry.get("satoshis") {
+                parse_u64(satoshis, "satoshis")?
+            } else {
+                parse_coin_amount(entry, "value")?
+            };
+            if amount == 0 {
+                return Err(anyhow!("Blockbook UTXO has zero amount"));
+            }
+            let confirmations = u32::try_from(parse_u64(
+                entry
+                    .get("confirmations")
+                    .ok_or_else(|| anyhow!("Blockbook UTXO missing confirmations"))?,
+                "confirmations",
+            )?)
+            .map_err(|_| anyhow!("Blockbook UTXO confirmation count is too large"))?;
+
+            Ok(UtxoInfo {
+                txid: txid.to_string(),
+                vout,
+                amount,
+                confirmations,
+            })
+        })
+        .collect()
+}
+
+fn parse_broadcast_response(data: &Value) -> Result<BroadcastResult> {
+    if let Some(error) = data.get("error").filter(|error| !error.is_null()) {
+        return Ok(BroadcastResult {
+            txid: String::new(),
+            success: false,
+            error: Some(
+                error
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| error.to_string()),
+            ),
+        });
+    }
+
+    let txid = data
+        .get("result")
+        .and_then(Value::as_str)
+        .filter(|txid| valid_txid(txid))
+        .ok_or_else(|| anyhow!("Blockbook broadcast response has no valid transaction id"))?;
+    Ok(BroadcastResult {
+        txid: txid.to_string(),
+        success: true,
+        error: None,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_coin_amount;
+    use super::{parse_broadcast_response, parse_coin_amount, parse_utxos};
     use serde_json::json;
 
     #[test]
@@ -202,6 +258,10 @@ mod tests {
             parse_coin_amount(&json!({ "balance": 2.5 }), "balance").unwrap(),
             250_000_000
         );
+        assert_eq!(
+            parse_coin_amount(&json!({ "balance": "0.29" }), "balance").unwrap(),
+            29_000_000
+        );
     }
 
     #[test]
@@ -210,5 +270,51 @@ mod tests {
         assert!(
             parse_coin_amount(&json!({ "balance": "not-a-number" }), "balance").is_err()
         );
+        assert!(parse_coin_amount(&json!({ "balance": "-1" }), "balance").is_err());
+        assert_eq!(
+            parse_coin_amount(
+                &json!({ "unconfirmedBalance": "-0.5" }),
+                "unconfirmedBalance",
+            )
+            .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_utxos_instead_of_creating_zero_value_inputs() {
+        assert!(parse_utxos(&json!({ "not": "an array" })).is_err());
+        assert!(parse_utxos(&json!([{ "vout": 0, "satoshis": 1, "confirmations": 1 }])).is_err());
+    }
+
+    #[test]
+    fn parses_valid_utxos_without_losing_coin_precision() {
+        let txid = "a".repeat(64);
+        let utxos = parse_utxos(&json!([{
+            "txid": txid,
+            "vout": 2,
+            "value": "0.29",
+            "confirmations": 4
+        }]))
+        .unwrap();
+
+        assert_eq!(utxos.len(), 1);
+        assert_eq!(utxos[0].amount, 29_000_000);
+        assert_eq!(utxos[0].vout, 2);
+        assert_eq!(utxos[0].confirmations, 4);
+    }
+
+    #[test]
+    fn accepts_null_error_with_txid_and_rejects_empty_success_responses() {
+        let txid = "b".repeat(64);
+        let result = parse_broadcast_response(&json!({
+            "error": null,
+            "result": txid,
+        }))
+        .unwrap();
+        assert!(result.success);
+        assert_eq!(result.txid.len(), 64);
+        assert!(parse_broadcast_response(&json!({ "result": "" })).is_err());
+        assert!(parse_broadcast_response(&json!({})).is_err());
     }
 }
