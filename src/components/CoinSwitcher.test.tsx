@@ -10,11 +10,12 @@ import { useCoinStore } from "@/store/coin";
 const mocks = vi.hoisted(() => ({
   coinSwitch: vi.fn(),
   toastSuccess: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 vi.mock("@/api/wallet", () => ({ coinSwitch: mocks.coinSwitch }));
 vi.mock("sonner", () => ({
-  toast: { success: mocks.toastSuccess, error: vi.fn() },
+  toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }));
 
 function deferred<T>() {
@@ -32,6 +33,7 @@ describe("CoinSwitcher", () => {
   beforeEach(() => {
     mocks.coinSwitch.mockReset();
     mocks.toastSuccess.mockReset();
+    mocks.toastError.mockReset();
     useCoinStore.setState({ activeCoin: "prl", isSwitching: false });
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -96,5 +98,34 @@ describe("CoinSwitcher", () => {
       isSwitching: false,
     });
     expect(mocks.toastSuccess).toHaveBeenCalledWith("已切换至 MDL");
+  });
+
+  it("preserves the current coin and resumes wallet queries when switching fails", async () => {
+    mocks.coinSwitch.mockRejectedValueOnce({
+      data: { message: "节点不可用" },
+    });
+    const queryClient = new QueryClient();
+    const remove = vi.spyOn(queryClient, "removeQueries");
+    const invalidate = vi
+      .spyOn(queryClient, "invalidateQueries")
+      .mockResolvedValue();
+    renderSwitcher(queryClient);
+
+    act(() => button("mdl").click());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(useCoinStore.getState()).toMatchObject({
+      activeCoin: "prl",
+      isSwitching: false,
+    });
+    expect(remove).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["wallet"] });
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    expect(mocks.toastError).toHaveBeenCalledWith("币种切换失败", {
+      description: "节点不可用",
+    });
   });
 });

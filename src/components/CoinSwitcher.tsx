@@ -1,7 +1,7 @@
 import { useCoinStore } from "@/store/coin";
 import { coinSwitch } from "@/api/wallet";
 import { useQueryClient } from "@tanstack/react-query";
-import { cn } from "@/lib/utils";
+import { cn, errMsg } from "@/lib/utils";
 import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,6 +24,9 @@ export function CoinSwitcher() {
       setActiveCoin(coin);
       void qc.invalidateQueries({ queryKey: ["wallet"] }).catch(() => {});
       toast.success(`已切换至 ${coin.toUpperCase()}`);
+    } catch (error) {
+      void qc.invalidateQueries({ queryKey: ["wallet"] }).catch(() => {});
+      toast.error("币种切换失败", { description: errMsg(error) });
     } finally {
       setSwitching(false);
     }
