@@ -3,6 +3,7 @@ import { coinSwitch } from "@/api/wallet";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { LoaderCircle } from "lucide-react";
+import { toast } from "sonner";
 
 const COINS = ["prl", "mdl"] as const;
 
@@ -16,13 +17,14 @@ export function CoinSwitcher() {
   const switchTo = async (coin: "prl" | "mdl") => {
     if (coin === activeCoin || isSwitching) return;
     setSwitching(true);
-    setActiveCoin(coin);
-    qc.cancelQueries({ queryKey: ["wallet"] }).catch(() => {});
     try {
+      await qc.cancelQueries({ queryKey: ["wallet"] });
       await coinSwitch({ coin });
-    } finally {
       qc.removeQueries({ queryKey: ["wallet"] });
-      qc.invalidateQueries({ queryKey: ["wallet"] });
+      setActiveCoin(coin);
+      void qc.invalidateQueries({ queryKey: ["wallet"] }).catch(() => {});
+      toast.success(`已切换至 ${coin.toUpperCase()}`);
+    } finally {
       setSwitching(false);
     }
   };
