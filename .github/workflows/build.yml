@@ -232,7 +232,7 @@ jobs:
       # 先创建 Release（草稿），让 generate_release_notes 自动生成 changelog
       # 此时 release/ 目录只有安装包（无 latest.json），避免后续冲突
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}  # 当前 tag（如 v0.3.0）
           name: PearlTools ${{ github.ref_name }}  # 标题显示为 "PearlTools v0.3.0"
