@@ -281,6 +281,49 @@ impl SafeTradeClient {
         .await
     }
 
+    /// 查询充值记录列表。
+    pub async fn list_deposits(
+        &self,
+        currency: Option<&str>,
+        status: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<Value, ExchangeError> {
+        let mut params: Vec<(&str, String)> = Vec::new();
+        if let Some(c) = currency {
+            params.push(("currency", c.to_string()));
+        }
+        if let Some(s) = status {
+            params.push(("status", s.to_string()));
+        }
+        if let Some(l) = limit {
+            params.push(("limit", l.to_string()));
+        }
+        let params_ref: Vec<(&str, &str)> = params
+            .iter()
+            .map(|(key, value)| (*key, value.as_str()))
+            .collect();
+        self.request(
+            Method::GET,
+            "/trade/account/deposits",
+            true,
+            if params_ref.is_empty() { None } else { Some(&params_ref) },
+            None,
+        )
+        .await
+    }
+
+    /// 按链上交易哈希查询单笔充值记录。
+    pub async fn get_deposit(&self, txid: &str) -> Result<Value, ExchangeError> {
+        self.request(
+            Method::GET,
+            &format!("/trade/account/deposits/{txid}"),
+            true,
+            None,
+            None,
+        )
+        .await
+    }
+
     // --- 私有接口：订单 ---
 
     /// 创建订单。
@@ -343,7 +386,11 @@ impl SafeTradeClient {
             Method::GET,
             "/trade/market/orders",
             true,
-            if params_ref.is_empty() { None } else { Some(&params_ref) },
+            if params_ref.is_empty() {
+                None
+            } else {
+                Some(&params_ref)
+            },
             None,
         )
         .await

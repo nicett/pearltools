@@ -123,6 +123,8 @@ pub fn run() {
             commands::exchange::exchange_market,
             commands::exchange::exchange_balances_spot,
             commands::exchange::exchange_beneficiaries,
+            commands::exchange::exchange_deposits_list,
+            commands::exchange::exchange_deposit_get,
             commands::exchange::exchange_place_order,
             commands::exchange::exchange_get_order,
             commands::exchange::exchange_cancel_order,

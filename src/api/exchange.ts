@@ -11,6 +11,7 @@ export interface Market {
   quote_unit: string;
   amount_precision: number;
   price_precision: number;
+  total_precision?: number;
   min_amount: string;
   min_price: string;
   max_price: string;
@@ -64,6 +65,19 @@ export interface Beneficiary {
   address?: string;
   label?: string;
   state?: string;
+}
+
+export interface Deposit {
+  id: number;
+  currency: string;
+  blockchain_key?: string;
+  amount: string;
+  from_address?: string;
+  txid?: string;
+  status: string;
+  created_at?: string;
+  updated_at?: string;
+  completed_at?: string;
 }
 
 export interface Withdraw {
@@ -124,6 +138,15 @@ export const exchangeBeneficiaries = (params?: {
   blockchainKey?: string;
 }): Promise<Beneficiary[]> =>
   invoke("exchange_beneficiaries", params ?? {});
+
+export const exchangeDepositsList = (params?: {
+  currency?: string;
+  status?: string;
+  limit?: number;
+}): Promise<Deposit[]> => invoke("exchange_deposits_list", params ?? {});
+
+export const exchangeDepositGet = (txid: string): Promise<Deposit> =>
+  invoke("exchange_deposit_get", { txid });
 
 export const exchangePlaceOrder = (params: {
   market: string;

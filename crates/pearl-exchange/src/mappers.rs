@@ -66,6 +66,10 @@ pub fn map_order(raw: &Value) -> Order {
     })
 }
 
+pub fn map_deposit(raw: &Value) -> Deposit {
+    serde_json::from_value(raw.clone()).unwrap_or_default()
+}
+
 pub fn map_withdraw(raw: &Value) -> Withdraw {
     serde_json::from_value(raw.clone()).unwrap_or_default()
 }

@@ -54,11 +54,52 @@ fn map_depth_numeric_levels() {
 }
 
 #[test]
+fn map_market_includes_all_order_precisions() {
+    let raw = json!({
+        "id": "prlusdt",
+        "base_unit": "prl",
+        "quote_unit": "usdt",
+        "amount_precision": 4,
+        "price_precision": 6,
+        "total_precision": 8,
+        "min_amount": "0.1",
+        "min_price": "0.000001",
+        "max_price": "1000"
+    });
+    let market = mappers::map_market(&raw);
+    assert_eq!(market.amount_precision, 4);
+    assert_eq!(market.price_precision, 6);
+    assert_eq!(market.total_precision, Some(8));
+}
+
+#[test]
 fn map_balance_from_raw() {
     let raw = json!({"currency": "prl", "balance": "100.5", "locked": "10.0"});
     let bal = mappers::map_balance(&raw);
     assert_eq!(bal.currency, "prl");
     assert_eq!(bal.balance.to_string(), "100.5");
+}
+
+#[test]
+fn map_deposit_from_raw() {
+    let raw = json!({
+        "id": 42,
+        "currency": "prl",
+        "blockchain_key": "pearl",
+        "amount": "12.5",
+        "from_address": "from-address",
+        "txid": "deposit-txid",
+        "status": "processing",
+        "created_at": "2026-07-17T01:00:00Z",
+        "completed_at": null
+    });
+    let deposit = mappers::map_deposit(&raw);
+    assert_eq!(deposit.id, 42);
+    assert_eq!(deposit.currency, "prl");
+    assert_eq!(deposit.amount.to_string(), "12.5");
+    assert_eq!(deposit.status, "processing");
+    assert_eq!(deposit.txid.as_deref(), Some("deposit-txid"));
+    assert!(deposit.completed_at.is_none());
 }
 
 #[test]

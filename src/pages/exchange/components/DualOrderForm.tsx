@@ -10,11 +10,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { exchangeBalancesSpot, exchangePlaceOrder } from "@/api/exchange";
+import {
+  exchangeBalancesSpot,
+  exchangeMarket,
+  exchangePlaceOrder,
+  type Market,
+} from "@/api/exchange";
 import { splitMarket } from "@/api/coin";
 import { useOrderFormStore } from "@/store/orderForm";
 import { useListen } from "@/hooks/useListen";
 import { cn, errMsg } from "@/lib/utils";
+import {
+  compareDecimals,
+  decimalStep,
+  percentOfDecimal,
+  productExceeds,
+  quoteToBaseAmount,
+  truncateDecimal,
+} from "@/lib/marketPrecision";
 
 interface Props {
   market: string;
@@ -47,6 +60,7 @@ interface SideFormProps {
   quoteAvail: string;
   base: string;
   quote: string;
+  rules?: Market;
 }
 
 function SideForm({
@@ -56,6 +70,7 @@ function SideForm({
   quoteAvail,
   base,
   quote,
+  rules,
 }: SideFormProps) {
   const qc = useQueryClient();
   const selectedPrice = useOrderFormStore((s) => s.selectedPrice);
@@ -64,12 +79,20 @@ function SideForm({
   const [percent, setPercent] = useState<string>("");
 
   const isBuy = side === "buy";
+  const amountPrecision = rules?.amount_precision ?? 4;
+  const pricePrecision = rules?.price_precision ?? 2;
+  const totalPrecision = rules?.total_precision ?? pricePrecision;
+  const valuePrecision =
+    orderType === "market" && isBuy ? totalPrecision : amountPrecision;
 
   useEffect(() => {
     if (orderType === "limit" && selectedPrice) {
-      setForm((f) => ({ ...f, price: selectedPrice }));
+      setForm((f) => ({
+        ...f,
+        price: truncateDecimal(selectedPrice, pricePrecision) ?? selectedPrice,
+      }));
     }
-  }, [selectedPrice, orderType]);
+  }, [selectedPrice, orderType, pricePrecision]);
 
   useEffect(() => {
     setPercent("");
@@ -90,82 +113,129 @@ function SideForm({
   const handlePercent = (v: string) => {
     setPercent(v);
     if (!v) return;
-    const pct = parseInt(v, 10) / 100;
+    if (!rules) {
+      toast.error("交易规则尚未加载，请稍后再试");
+      setPercent("");
+      return;
+    }
+    const pct = parseInt(v, 10);
     if (!Number.isFinite(pct) || pct <= 0) return;
 
     if (isBuy) {
-      const quoteAmt = parseFloat(quoteAvail) || 0;
-      const usable = quoteAmt * pct;
       if (orderType === "limit") {
-        const px = parseFloat(form.price);
-        if (!Number.isFinite(px) || px <= 0) {
+        const price = truncateDecimal(form.price, pricePrecision);
+        if (!price || compareDecimals(price, "0") !== 1) {
           toast.error("请先输入价格");
           setPercent("");
           return;
         }
-        const amt = usable / px;
-        setForm((f) => ({ ...f, amount: amt.toFixed(4) }));
+        const amount = quoteToBaseAmount(
+          quoteAvail,
+          pct,
+          price,
+          amountPrecision,
+        );
+        if (amount) {
+          setForm((f) => ({ ...f, price, amount }));
+        }
       } else {
-        toast.info("市价买单按数量提交，请直接填写数量");
+        const total = percentOfDecimal(quoteAvail, pct, totalPrecision);
+        if (total) {
+          setForm((f) => ({ ...f, amount: total }));
+        }
       }
     } else {
-      const baseAmt = parseFloat(baseAvail) || 0;
-      const amt = baseAmt * pct;
-      setForm((f) => ({ ...f, amount: amt.toFixed(4) }));
+      const amount = percentOfDecimal(baseAvail, pct, amountPrecision);
+      if (amount) {
+        setForm((f) => ({ ...f, amount }));
+      }
     }
   };
 
   const handleSubmit = () => {
+    if (!rules) {
+      toast.error("交易规则尚未加载，请稍后再试");
+      return;
+    }
     const params: Parameters<typeof exchangePlaceOrder>[0] = { market, side };
 
-    const priceNum = parseFloat(form.price);
-    const amountNum = parseFloat(form.amount);
+    const price = truncateDecimal(form.price, pricePrecision);
+    const amount = truncateDecimal(form.amount, valuePrecision);
 
     if (orderType === "limit") {
-      if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      if (!price || compareDecimals(price, "0") !== 1) {
         toast.error("请输入有效的价格");
         return;
       }
-      if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      if (!amount || compareDecimals(amount, "0") !== 1) {
         toast.error("请输入有效的数量");
         return;
       }
-      const total = priceNum * amountNum;
+      if (
+        compareDecimals(rules.min_price, "0") === 1 &&
+        compareDecimals(price, rules.min_price) === -1
+      ) {
+        toast.error(`价格不能低于 ${rules.min_price}`);
+        return;
+      }
+      if (
+        compareDecimals(rules.max_price, "0") === 1 &&
+        compareDecimals(price, rules.max_price) === 1
+      ) {
+        toast.error(`价格不能高于 ${rules.max_price}`);
+        return;
+      }
+      if (
+        compareDecimals(rules.min_amount, "0") === 1 &&
+        compareDecimals(amount, rules.min_amount) === -1
+      ) {
+        toast.error(`数量不能低于 ${rules.min_amount}`);
+        return;
+      }
       if (isBuy) {
-        const quoteAmt = parseFloat(quoteAvail) || 0;
-        if (total > quoteAmt) {
-          toast.error(`余额不足：需要 ${total.toFixed(4)} ${quote.toUpperCase()}，可用 ${formatBalance(quoteAvail)}`);
+        if (productExceeds(price, amount, quoteAvail)) {
+          toast.error(`余额不足：可用 ${formatBalance(quoteAvail)} ${quote.toUpperCase()}`);
           return;
         }
       } else {
-        const baseAmt = parseFloat(baseAvail) || 0;
-        if (amountNum > baseAmt) {
-          toast.error(`余额不足：需要 ${amountNum.toFixed(4)} ${base.toUpperCase()}，可用 ${formatBalance(baseAvail)}`);
+        if (compareDecimals(amount, baseAvail) === 1) {
+          toast.error(`余额不足：可用 ${formatBalance(baseAvail)} ${base.toUpperCase()}`);
           return;
         }
       }
-      params.price = form.price;
-      params.amount = form.amount;
+      params.price = price;
+      params.amount = amount;
     } else {
-      if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      if (!amount || compareDecimals(amount, "0") !== 1) {
         toast.error("请输入有效的数量");
         return;
       }
+      if (
+        !isBuy &&
+        compareDecimals(rules.min_amount, "0") === 1 &&
+        compareDecimals(amount, rules.min_amount) === -1
+      ) {
+        toast.error(`数量不能低于 ${rules.min_amount}`);
+        return;
+      }
       if (isBuy) {
-        const quoteAmt = parseFloat(quoteAvail) || 0;
-        if (amountNum > quoteAmt) {
-          toast.error(`余额不足：需要 ${amountNum.toFixed(4)} ${quote.toUpperCase()}，可用 ${formatBalance(quoteAvail)}`);
+        if (compareDecimals(amount, quoteAvail) === 1) {
+          toast.error(`余额不足：可用 ${formatBalance(quoteAvail)} ${quote.toUpperCase()}`);
           return;
         }
       } else {
-        const baseAmt = parseFloat(baseAvail) || 0;
-        if (amountNum > baseAmt) {
-          toast.error(`余额不足：需要 ${amountNum.toFixed(4)} ${base.toUpperCase()}，可用 ${formatBalance(baseAvail)}`);
+        if (compareDecimals(amount, baseAvail) === 1) {
+          toast.error(`余额不足：可用 ${formatBalance(baseAvail)} ${base.toUpperCase()}`);
           return;
         }
       }
-      params.amount = form.amount;
+      if (isBuy) {
+        params.total = amount;
+      } else {
+        params.amount = amount;
+      }
     }
+    setForm({ price: price ?? form.price, amount: amount ?? form.amount });
     placeMut.mutate(params);
   };
 
@@ -206,10 +276,14 @@ function SideForm({
         {orderType === "limit" && (
           <Input
             type="number"
-            step="0.01"
-            min="0"
+            step={decimalStep(pricePrecision)}
+            min={rules?.min_price ?? "0"}
             value={form.price}
             onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
+            onBlur={() => {
+              const price = truncateDecimal(form.price, pricePrecision);
+              if (price) setForm((f) => ({ ...f, price }));
+            }}
             placeholder="价格"
             className="h-7 flex-1 font-mono text-xs tabular-nums"
           />
@@ -217,11 +291,15 @@ function SideForm({
       </div>
       <Input
         type="number"
-        step="0.0001"
-        min="0"
+        step={decimalStep(valuePrecision)}
+        min={orderType === "market" && isBuy ? "0" : (rules?.min_amount ?? "0")}
         value={form.amount}
         onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
-        placeholder="数量"
+        onBlur={() => {
+          const amount = truncateDecimal(form.amount, valuePrecision);
+          if (amount) setForm((f) => ({ ...f, amount }));
+        }}
+        placeholder={orderType === "market" && isBuy ? `${quote.toUpperCase()} 总额` : "数量"}
         className="h-7 font-mono text-xs tabular-nums"
       />
       <div className="flex gap-1">
@@ -271,6 +349,11 @@ export function DualOrderForm({ market }: Props) {
     queryFn: exchangeBalancesSpot,
   });
 
+  const marketQ = useQuery({
+    queryKey: ["exchange", "market", market],
+    queryFn: () => exchangeMarket(market),
+  });
+
   const balances = balancesQ.data ?? [];
   const baseBal = balances.find((b) => b.currency.toLowerCase() === base);
   const quoteBal = balances.find((b) => b.currency.toLowerCase() === quote);
@@ -287,6 +370,7 @@ export function DualOrderForm({ market }: Props) {
           quoteAvail={quoteAvail}
           base={base}
           quote={quote}
+          rules={marketQ.data}
         />
       </div>
       <div>
@@ -297,6 +381,7 @@ export function DualOrderForm({ market }: Props) {
           quoteAvail={quoteAvail}
           base={base}
           quote={quote}
+          rules={marketQ.data}
         />
       </div>
     </div>

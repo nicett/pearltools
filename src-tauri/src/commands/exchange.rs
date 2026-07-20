@@ -14,8 +14,8 @@ use pearl_exchange::error::ExchangeError;
 use pearl_exchange::mappers;
 use pearl_exchange::state::ExchangeState;
 use pearl_exchange::types::{
-    Balance, Beneficiary, CreateOrderParams, CreateWithdrawParams, Market, Order, OrderBookDepth,
-    Ticker, Withdraw,
+    Balance, Beneficiary, CreateOrderParams, CreateWithdrawParams, Deposit, Market, Order,
+    OrderBookDepth, Ticker, Withdraw,
 };
 use pearl_exchange::ws::{WsConnection, WsMessage};
 use pearl_system::config::AppConfig;
@@ -144,6 +144,36 @@ pub async fn exchange_beneficiaries(
         .await?;
     let arr = raw.as_array().cloned().unwrap_or_default();
     Ok(arr.iter().map(mappers::map_beneficiary).collect())
+}
+
+/// 查询充值记录（可按 `currency` / `status` / `limit` 过滤）。
+#[tauri::command]
+pub async fn exchange_deposits_list(
+    state: State<'_, ExchangeState>,
+    currency: Option<String>,
+    status: Option<String>,
+    limit: Option<u32>,
+) -> Result<Vec<Deposit>, ExchangeError> {
+    let client = lock_client(&state).await;
+    let raw = client
+        .list_deposits(currency.as_deref(), status.as_deref(), limit)
+        .await?;
+    let arr = raw.as_array().cloned().unwrap_or_default();
+    Ok(arr.iter().map(mappers::map_deposit).collect())
+}
+
+/// 按链上交易哈希查询单笔充值记录。
+#[tauri::command]
+pub async fn exchange_deposit_get(
+    state: State<'_, ExchangeState>,
+    txid: String,
+) -> Result<Deposit, ExchangeError> {
+    if txid.trim().is_empty() {
+        return Err(ExchangeError::Validation("交易哈希不能为空".into()));
+    }
+    let client = lock_client(&state).await;
+    let raw = client.get_deposit(txid.trim()).await?;
+    Ok(mappers::map_deposit(&raw))
 }
 
 // --- 私有接口：订单 ---

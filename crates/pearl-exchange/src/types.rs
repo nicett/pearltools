@@ -13,6 +13,8 @@ pub struct Market {
     #[serde(default)]
     pub price_precision: u32,
     #[serde(default)]
+    pub total_precision: Option<u32>,
+    #[serde(default)]
     pub min_amount: Decimal,
     #[serde(default)]
     pub min_price: Decimal,
@@ -97,6 +99,28 @@ pub struct Beneficiary {
     pub label: Option<String>,
     #[serde(default)]
     pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Deposit {
+    pub id: i64,
+    pub currency: String,
+    #[serde(default)]
+    pub blockchain_key: Option<String>,
+    #[serde(default)]
+    pub amount: Decimal,
+    #[serde(default)]
+    pub from_address: Option<String>,
+    #[serde(default)]
+    pub txid: Option<String>,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

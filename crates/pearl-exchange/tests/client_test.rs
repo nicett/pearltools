@@ -53,3 +53,46 @@ async fn api_error_on_4xx() {
     let err = result.unwrap_err();
     assert!(matches!(err, ExchangeError::Api { status: 404, .. }));
 }
+
+#[tokio::test]
+async fn list_deposits_uses_private_endpoint_and_filters() {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/trade/account/deposits"))
+        .and(matchers::query_param("currency", "prl"))
+        .and(matchers::query_param("limit", "20"))
+        .and(matchers::header("X-Auth-Apikey", "testkey"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "id": 1,
+            "currency": "prl",
+            "amount": "2.5",
+            "status": "processing"
+        }])))
+        .mount(&server)
+        .await;
+
+    let client = SafeTradeClient::new(Some("testkey"), Some("testsecret"), &server.uri());
+    let deposits = client
+        .list_deposits(Some("prl"), None, Some(20))
+        .await
+        .unwrap();
+    assert_eq!(deposits[0]["status"], "processing");
+}
+
+#[tokio::test]
+async fn get_deposit_uses_txid_path() {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/trade/account/deposits/deposit-txid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 1,
+            "txid": "deposit-txid",
+            "status": "completed"
+        })))
+        .mount(&server)
+        .await;
+
+    let client = SafeTradeClient::new(Some("testkey"), Some("testsecret"), &server.uri());
+    let deposit = client.get_deposit("deposit-txid").await.unwrap();
+    assert_eq!(deposit["status"], "completed");
+}
