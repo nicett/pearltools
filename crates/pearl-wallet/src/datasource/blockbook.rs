@@ -43,7 +43,8 @@ impl BlockbookClient {
 
     async fn post_raw(&self, path: &str, body: &str) -> Result<Value> {
         let url = format!("{}{}", self.base_url, path);
-        let resp = self.client
+        let resp = self
+            .client
             .post(&url)
             .header("Content-Type", "text/plain")
             .body(body.to_string())
@@ -66,15 +67,14 @@ impl BlockbookClient {
     }
 
     pub async fn get_address_info(&self, address: &str) -> Result<AddressInfo> {
-        let data = self.get_json(&format!("/api/v1/address/{}", address)).await?;
+        let data = self
+            .get_json(&format!("/api/v1/address/{}", address))
+            .await?;
 
         let balance = parse_coin_amount(&data, "balance")?;
         let unconfirmed = parse_coin_amount(&data, "unconfirmedBalance")?;
-        
-        let tx_count = data.get("txs")
-            .or(data.get("txApperances"))
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
+
+        let tx_count = parse_tx_count(&data);
 
         Ok(AddressInfo {
             address: address.to_string(),
@@ -124,7 +124,8 @@ impl BlockbookClient {
 
     pub async fn get_block_height(&self) -> Result<u64> {
         let data = self.get_json("/api/v2").await?;
-        let height = data.get("blockbook")
+        let height = data
+            .get("blockbook")
             .and_then(|b| b.get("bestHeight"))
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
@@ -158,6 +159,23 @@ fn parse_coin_amount(data: &Value, field: &str) -> Result<u64> {
         return Err(anyhow!("Blockbook response {field} is too large"));
     }
     Ok(atoms as u64)
+}
+
+fn parse_tx_count(data: &Value) -> u32 {
+    let value = data
+        .get("txs")
+        .or_else(|| data.get("txAppearances"))
+        .or_else(|| data.get("txApperances"));
+    let count = value.and_then(|value| {
+        value
+            .as_array()
+            .map(|items| items.len() as u64)
+            .or_else(|| value.as_u64())
+            .or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+    });
+    count
+        .map(|count| u32::try_from(count).unwrap_or(u32::MAX))
+        .unwrap_or(0)
 }
 
 fn parse_u64(value: &Value, field: &str) -> Result<u64> {
@@ -245,7 +263,7 @@ fn parse_broadcast_response(data: &Value) -> Result<BroadcastResult> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_broadcast_response, parse_coin_amount, parse_utxos};
+    use super::{parse_broadcast_response, parse_coin_amount, parse_tx_count, parse_utxos};
     use serde_json::json;
 
     #[test]
@@ -267,9 +285,7 @@ mod tests {
     #[test]
     fn rejects_missing_or_invalid_amounts_instead_of_returning_zero() {
         assert!(parse_coin_amount(&json!({}), "balance").is_err());
-        assert!(
-            parse_coin_amount(&json!({ "balance": "not-a-number" }), "balance").is_err()
-        );
+        assert!(parse_coin_amount(&json!({ "balance": "not-a-number" }), "balance").is_err());
         assert!(parse_coin_amount(&json!({ "balance": "-1" }), "balance").is_err());
         assert_eq!(
             parse_coin_amount(
@@ -316,5 +332,12 @@ mod tests {
         assert_eq!(result.txid.len(), 64);
         assert!(parse_broadcast_response(&json!({ "result": "" })).is_err());
         assert!(parse_broadcast_response(&json!({})).is_err());
+    }
+
+    #[test]
+    fn parses_transaction_count_from_arrays_numbers_and_strings() {
+        assert_eq!(parse_tx_count(&json!({ "txs": [{}, {}] })), 2);
+        assert_eq!(parse_tx_count(&json!({ "txAppearances": 3 })), 3);
+        assert_eq!(parse_tx_count(&json!({ "txApperances": "4" })), 4);
     }
 }

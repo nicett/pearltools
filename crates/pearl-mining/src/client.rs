@@ -4,8 +4,7 @@ use crate::mappers::{
     map_pool_summary, map_shares,
 };
 use crate::types::{
-    LedgerEntry, MarketPrice, MinerConnections, MinerOverview, PoolBlockPage, PoolSummary,
-    ShareRow,
+    LedgerEntry, MarketPrice, MinerConnections, MinerOverview, PoolBlockPage, PoolSummary, ShareRow,
 };
 
 #[derive(Debug, Clone)]
@@ -22,10 +21,7 @@ impl PearlFortuneClient {
         }
     }
 
-    pub async fn get_connections(
-        &self,
-        address: &str,
-    ) -> Result<MinerConnections, MiningError> {
+    pub async fn get_connections(&self, address: &str) -> Result<MinerConnections, MiningError> {
         let url = format!("{}/miners/{}/connections", self.base_url, address);
         let resp = self
             .client
@@ -44,8 +40,7 @@ impl PearlFortuneClient {
                 message: text,
             });
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(MiningError::Json)?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(MiningError::Json)?;
         Ok(map_connections(&value))
     }
 
@@ -82,8 +77,7 @@ impl PearlFortuneClient {
                 message: text,
             });
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(MiningError::Json)?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(MiningError::Json)?;
         Ok(map_shares(&value))
     }
 
@@ -112,8 +106,7 @@ impl PearlFortuneClient {
                 message: text,
             });
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(MiningError::Json)?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(MiningError::Json)?;
         Ok(map_ledger(&value))
     }
 
@@ -133,11 +126,7 @@ impl PearlFortuneClient {
         if let Some(chain) = chain {
             // MDL 链：用 chain/hours/tz_offset_min 查询；hours 从 time_window（如 "24h"）提取数字
             let hours = time_window.trim_end_matches('h');
-            req = req.query(&[
-                ("chain", chain),
-                ("hours", hours),
-                ("tz_offset_min", "480"),
-            ]);
+            req = req.query(&[("chain", chain), ("hours", hours), ("tz_offset_min", "480")]);
         } else {
             // PRL 链：用 time_window 查询（保持原行为）
             req = req.query(&[("time_window", time_window)]);
@@ -157,8 +146,7 @@ impl PearlFortuneClient {
                 message: text,
             });
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(MiningError::Json)?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(MiningError::Json)?;
         Ok(map_miner_overview(&value))
     }
 
@@ -182,8 +170,7 @@ impl PearlFortuneClient {
                 message: text,
             });
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(MiningError::Json)?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(MiningError::Json)?;
         Ok(map_pool_summary(&value))
     }
 
@@ -206,8 +193,7 @@ impl PearlFortuneClient {
                 message: text,
             });
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(MiningError::Json)?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(MiningError::Json)?;
         Ok(map_market_price(&value))
     }
 
@@ -235,8 +221,7 @@ impl PearlFortuneClient {
                 message: text,
             });
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(MiningError::Json)?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(MiningError::Json)?;
         Ok(map_blocks(&value))
     }
 }

@@ -21,8 +21,19 @@ pub async fn wallet_create(
     passphrase: Option<String>,
     coin: Option<String>,
 ) -> Result<api::wallet::WalletInfoResponse, WalletError> {
-    let coin = match coin.as_deref() { Some("mdl") => Coin::Mdl, _ => Coin::Prl };
-    api::wallet::create_wallet(&state, api::wallet::CreateWalletRequest { name, passphrase, coin }).await
+    let coin = match coin.as_deref() {
+        Some("mdl") => Coin::Mdl,
+        _ => Coin::Prl,
+    };
+    api::wallet::create_wallet(
+        &state,
+        api::wallet::CreateWalletRequest {
+            name,
+            passphrase,
+            coin,
+        },
+    )
+    .await
 }
 
 #[tauri::command]
@@ -33,12 +44,28 @@ pub async fn wallet_import(
     passphrase: Option<String>,
     coin: Option<String>,
 ) -> Result<api::wallet::WalletInfoResponse, WalletError> {
-    let coin = match coin.as_deref() { Some("mdl") => Coin::Mdl, _ => Coin::Prl };
+    let coin = match coin.as_deref() {
+        Some("mdl") => Coin::Mdl,
+        _ => Coin::Prl,
+    };
     api::wallet::import_wallet(
         &state,
-        api::wallet::ImportWalletRequest { mnemonic, name, passphrase, coin },
+        api::wallet::ImportWalletRequest {
+            mnemonic,
+            name,
+            passphrase,
+            coin,
+        },
     )
     .await
+}
+
+#[tauri::command]
+pub async fn wallet_rescan(
+    state: State<'_, WalletState>,
+    wallet_id: String,
+) -> Result<api::wallet::WalletInfoResponse, WalletError> {
+    api::wallet::rescan_wallet(&state, wallet_id).await
 }
 
 #[tauri::command]
@@ -48,10 +75,17 @@ pub async fn wallet_import_key(
     name: Option<String>,
     coin: Option<String>,
 ) -> Result<api::wallet::WalletInfoResponse, WalletError> {
-    let coin = match coin.as_deref() { Some("mdl") => Coin::Mdl, _ => Coin::Prl };
+    let coin = match coin.as_deref() {
+        Some("mdl") => Coin::Mdl,
+        _ => Coin::Prl,
+    };
     api::wallet::import_private_key(
         &state,
-        api::wallet::ImportPrivateKeyRequest { private_key, name, coin },
+        api::wallet::ImportPrivateKeyRequest {
+            private_key,
+            name,
+            coin,
+        },
     )
     .await
 }
@@ -116,10 +150,7 @@ pub fn address_validate(
     state: State<'_, WalletState>,
     address: String,
 ) -> api::address::ValidateAddressResponse {
-    api::address::validate_address(
-        &state,
-        api::address::ValidateAddressQuery { address },
-    )
+    api::address::validate_address(&state, api::address::ValidateAddressQuery { address })
 }
 
 // 交易
@@ -268,6 +299,8 @@ pub async fn coin_switch(
         "mdl" => Coin::Mdl,
         _ => Coin::Prl,
     };
-    state.switch_coin(c).map_err(|e| WalletError::Internal(anyhow::anyhow!("{}", e)))?;
+    state
+        .switch_coin(c)
+        .map_err(|e| WalletError::Internal(anyhow::anyhow!("{}", e)))?;
     Ok(c.symbol().to_lowercase())
 }

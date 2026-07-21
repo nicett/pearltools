@@ -75,9 +75,7 @@ async fn get_connections_returns_mapped_miner_connections() {
     assert_eq!(result.workers.len(), 2);
     assert_eq!(result.workers[0].worker, "worker-1");
     assert_eq!(result.workers[1].worker, "worker-2");
-    assert_eq!(
-        result.workers[0].client_info.gpus[0].model, "GPU"
-    );
+    assert_eq!(result.workers[0].client_info.gpus[0].model, "GPU");
 }
 
 #[tokio::test]
@@ -86,9 +84,7 @@ async fn non_200_returns_api_error() {
 
     Mock::given(method("GET"))
         .and(path("/miners/t1bad/connections"))
-        .respond_with(
-            ResponseTemplate::new(404).set_body_string("not found"),
-        )
+        .respond_with(ResponseTemplate::new(404).set_body_string("not found"))
         .mount(&server)
         .await;
 

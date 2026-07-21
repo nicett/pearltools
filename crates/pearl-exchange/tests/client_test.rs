@@ -96,3 +96,26 @@ async fn get_deposit_uses_txid_path() {
     let deposit = client.get_deposit("deposit-txid").await.unwrap();
     assert_eq!(deposit["status"], "completed");
 }
+
+#[tokio::test]
+async fn create_order_does_not_retry_server_errors() {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/trade/market/orders"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "error": "ambiguous server failure"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = SafeTradeClient::new(Some("testkey"), Some("testsecret"), &server.uri());
+    let result = client
+        .create_order(&json!({"market": "prlusdt", "side": "sell", "amount": "1"}))
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(ExchangeError::Api { status: 500, .. })
+    ));
+}

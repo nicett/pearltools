@@ -27,7 +27,8 @@ impl NodeClient {
             "params": params
         });
 
-        let resp = self.client
+        let resp = self
+            .client
             .post(&self.url)
             .basic_auth(&self.auth.0, Some(&self.auth.1))
             .json(&request)
@@ -38,7 +39,8 @@ impl NodeClient {
 
         if let Some(error) = data.get("error") {
             if !error.is_null() {
-                let msg = error.get("message")
+                let msg = error
+                    .get("message")
                     .and_then(|v| v.as_str())
                     .unwrap_or("Unknown error");
                 return Err(anyhow!("RPC error: {}", msg));
@@ -52,8 +54,10 @@ impl NodeClient {
 
     pub async fn get_status(&self) -> Result<SourceStatus> {
         let height = self.get_block_height().await.unwrap_or(0);
-        
-        let synced = self.call("getsyncprogress", vec![]).await
+
+        let synced = self
+            .call("getsyncprogress", vec![])
+            .await
             .ok()
             .and_then(|v| v.get("synced").and_then(|s| s.as_bool()))
             .unwrap_or(false);
@@ -68,7 +72,9 @@ impl NodeClient {
     }
 
     pub async fn get_address_info(&self, address: &str) -> Result<AddressInfo> {
-        let balance = self.call("getreceivedbyaddress", vec![json!(address), json!(1)]).await
+        let balance = self
+            .call("getreceivedbyaddress", vec![json!(address), json!(1)])
+            .await
             .ok()
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0);
@@ -84,16 +90,24 @@ impl NodeClient {
     }
 
     pub async fn get_utxos(&self, address: &str) -> Result<Vec<UtxoInfo>> {
-        let data = self.call("listunspent", vec![json!(1), json!(9999999)]).await?;
-        
-        let utxos = data.as_array()
+        let data = self
+            .call("listunspent", vec![json!(1), json!(9999999)])
+            .await?;
+
+        let utxos = data
+            .as_array()
             .unwrap_or(&vec![])
             .iter()
             .filter(|u| u.get("address").and_then(|a| a.as_str()) == Some(address))
             .map(|u| UtxoInfo {
-                txid: u.get("txid").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                txid: u
+                    .get("txid")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
                 vout: u.get("vout").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-                amount: (u.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100_000_000.0) as u64,
+                amount: (u.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100_000_000.0)
+                    as u64,
                 confirmations: u.get("confirmations").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
             })
             .collect();
@@ -106,19 +120,25 @@ impl NodeClient {
         // floor at 1 sat/vbyte.
         let to_satvb = |btc_per_kb: f64| -> f64 { (btc_per_kb * 100_000.0).max(1.0) };
 
-        let low = self.call("estimatefee", vec![json!(6)]).await
+        let low = self
+            .call("estimatefee", vec![json!(6)])
+            .await
             .ok()
             .and_then(|v| v.as_f64())
             .map(to_satvb)
             .unwrap_or(1.0);
 
-        let medium = self.call("estimatefee", vec![json!(3)]).await
+        let medium = self
+            .call("estimatefee", vec![json!(3)])
+            .await
             .ok()
             .and_then(|v| v.as_f64())
             .map(to_satvb)
             .unwrap_or(2.0);
 
-        let high = self.call("estimatefee", vec![json!(1)]).await
+        let high = self
+            .call("estimatefee", vec![json!(1)])
+            .await
             .ok()
             .and_then(|v| v.as_f64())
             .map(to_satvb)
@@ -143,7 +163,8 @@ impl NodeClient {
     }
 
     pub async fn get_block_height(&self) -> Result<u64> {
-        self.call("getblockcount", vec![]).await
+        self.call("getblockcount", vec![])
+            .await
             .and_then(|v| v.as_u64().ok_or_else(|| anyhow!("Invalid block count")))
     }
 }

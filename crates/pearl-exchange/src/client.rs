@@ -60,19 +60,29 @@ impl SafeTradeClient {
         params: Option<&[(&str, &str)]>,
         json: Option<&Value>,
     ) -> Result<Value, ExchangeError> {
-        let auth = if private {
-            match (&self.api_key, &self.api_secret) {
-                (Some(k), Some(s)) => Some(auth_headers(k, s)),
-                _ => return Err(ExchangeError::Auth("私有接口需要 api_key / api_secret".into())),
-            }
-        } else {
-            None
-        };
+        let can_retry = matches!(method, Method::GET | Method::HEAD | Method::OPTIONS);
 
         let mut last_err: Option<ExchangeError> = None;
 
         for attempt in 0..=MAX_RETRIES {
-            let mut req = self.http.request(method.clone(), format!("{}{}", self.base_url, path));
+            // Generate private headers inside the loop so every safe retry has
+            // a fresh nonce. Never retry financial mutations without an
+            // exchange-supported idempotency key.
+            let auth = if private {
+                match (&self.api_key, &self.api_secret) {
+                    (Some(k), Some(s)) => Some(auth_headers(k, s)),
+                    _ => {
+                        return Err(ExchangeError::Auth(
+                            "私有接口需要 api_key / api_secret".into(),
+                        ))
+                    }
+                }
+            } else {
+                None
+            };
+            let mut req = self
+                .http
+                .request(method.clone(), format!("{}{}", self.base_url, path));
             if let Some(p) = params {
                 req = req.query(p);
             }
@@ -89,7 +99,7 @@ impl SafeTradeClient {
                 Ok(r) => r,
                 Err(e) => {
                     last_err = Some(ExchangeError::Network(e.to_string()));
-                    if attempt >= MAX_RETRIES {
+                    if !can_retry || attempt >= MAX_RETRIES {
                         break;
                     }
                     backoff(attempt).await;
@@ -107,8 +117,8 @@ impl SafeTradeClient {
                     message: extract_msg(body.as_ref(), &text),
                     body,
                 });
-                if attempt >= MAX_RETRIES {
-                    break;
+                if !can_retry || attempt >= MAX_RETRIES {
+                    return Err(last_err.expect("server error was recorded"));
                 }
                 backoff(attempt).await;
                 continue;
@@ -124,13 +134,15 @@ impl SafeTradeClient {
                 });
             }
 
-            let text = resp.text().await.map_err(|e| ExchangeError::Network(e.to_string()))?;
-            return parse_json(&text)
-                .ok_or_else(|| ExchangeError::Api {
-                    status,
-                    message: "API 返回了非法的 JSON".into(),
-                    body: None,
-                });
+            let text = resp
+                .text()
+                .await
+                .map_err(|e| ExchangeError::Network(e.to_string()))?;
+            return parse_json(&text).ok_or_else(|| ExchangeError::Api {
+                status,
+                message: "API 返回了非法的 JSON".into(),
+                body: None,
+            });
         }
 
         Err(last_err.unwrap_or_else(|| ExchangeError::Internal(anyhow::anyhow!("unreachable"))))
@@ -229,11 +241,7 @@ impl SafeTradeClient {
     /// 拉取市场最近成交记录。
     ///
     /// 返回 `[{id, market, side, price, amount, total, created_at}]`，按时间倒序。
-    pub async fn get_trades(
-        &self,
-        market_id: &str,
-        limit: u32,
-    ) -> Result<Value, ExchangeError> {
+    pub async fn get_trades(&self, market_id: &str, limit: u32) -> Result<Value, ExchangeError> {
         let limit_s = limit.to_string();
         let params = [("limit", limit_s.as_str())];
         self.request(
@@ -250,8 +258,14 @@ impl SafeTradeClient {
 
     /// 拉取现货账户余额。
     pub async fn get_spot_balances(&self) -> Result<Value, ExchangeError> {
-        self.request(Method::GET, "/trade/account/balances/spot", true, None, None)
-            .await
+        self.request(
+            Method::GET,
+            "/trade/account/balances/spot",
+            true,
+            None,
+            None,
+        )
+        .await
     }
 
     /// 拉取提币受益人列表。
@@ -275,7 +289,11 @@ impl SafeTradeClient {
             Method::GET,
             "/trade/account/beneficiaries",
             true,
-            if params.is_empty() { None } else { Some(&params) },
+            if params.is_empty() {
+                None
+            } else {
+                Some(&params)
+            },
             None,
         )
         .await
@@ -306,7 +324,11 @@ impl SafeTradeClient {
             Method::GET,
             "/trade/account/deposits",
             true,
-            if params_ref.is_empty() { None } else { Some(&params_ref) },
+            if params_ref.is_empty() {
+                None
+            } else {
+                Some(&params_ref)
+            },
             None,
         )
         .await
@@ -400,8 +422,14 @@ impl SafeTradeClient {
 
     /// 创建提币请求。
     pub async fn create_withdraw(&self, body: &Value) -> Result<Value, ExchangeError> {
-        self.request(Method::POST, "/trade/account/withdraws", true, None, Some(body))
-            .await
+        self.request(
+            Method::POST,
+            "/trade/account/withdraws",
+            true,
+            None,
+            Some(body),
+        )
+        .await
     }
 
     /// 查询提币列表。
@@ -426,7 +454,11 @@ impl SafeTradeClient {
             Method::GET,
             "/trade/account/withdraws",
             true,
-            if params_ref.is_empty() { None } else { Some(&params_ref) },
+            if params_ref.is_empty() {
+                None
+            } else {
+                Some(&params_ref)
+            },
             None,
         )
         .await

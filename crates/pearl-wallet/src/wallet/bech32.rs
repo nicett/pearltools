@@ -7,7 +7,13 @@ const BECH32_CHARSET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 const BECH32M_CONST: u32 = 0x2bc830a3;
 
 pub fn bech32_polymod(values: &[u8]) -> u32 {
-    let generator = [0x3b6a57b2u32, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+    let generator = [
+        0x3b6a57b2u32,
+        0x26508e6d,
+        0x1ea119fa,
+        0x3d4233dd,
+        0x2a1462b3,
+    ];
     let mut chk: u32 = 1;
     for &v in values {
         let b = (chk >> 25) as usize;
@@ -29,17 +35,21 @@ pub fn bech32_hrp_expand(hrp: &str) -> Vec<u8> {
 }
 
 pub fn convert_bits(data: &[u8], from_bits: u32, to_bits: u32, pad: bool) -> Result<Vec<u8>> {
+    if from_bits == 0 || to_bits == 0 || from_bits > 8 || to_bits > 8 {
+        return Err(anyhow!("Invalid bit conversion width"));
+    }
     let mut acc: u32 = 0;
     let mut bits: u32 = 0;
     let mut ret = Vec::new();
     let maxv: u32 = (1 << to_bits) - 1;
+    let max_acc: u32 = (1 << (from_bits + to_bits - 1)) - 1;
 
     for &v in data {
         let v32 = v as u32;
         if (v32 >> from_bits) != 0 {
             return Err(anyhow!("Invalid data for bit conversion"));
         }
-        acc = (acc << from_bits) | v32;
+        acc = ((acc << from_bits) | v32) & max_acc;
         bits += from_bits;
         while bits >= to_bits {
             bits -= to_bits;
@@ -50,20 +60,30 @@ pub fn convert_bits(data: &[u8], from_bits: u32, to_bits: u32, pad: bool) -> Res
         if bits > 0 {
             ret.push(((acc << (to_bits - bits)) & maxv) as u8);
         }
+    } else if bits >= from_bits || ((acc << (to_bits - bits)) & maxv) != 0 {
+        return Err(anyhow!("Invalid padding in bit conversion"));
     }
     Ok(ret)
 }
 
 pub fn decode_pearl_address(coin: Coin, address: &str) -> Result<([u8; 32], u8)> {
+    if address.len() > 90 || address.chars().any(|c| c.is_ascii_uppercase()) {
+        return Err(anyhow!("Invalid address casing or length"));
+    }
     let hrp = coin.hrp();
     let prefix = format!("{}1", hrp);
     if !address.starts_with(&prefix) {
         return Err(anyhow!("Not a {} address", coin.symbol()));
     }
     let body = &address[prefix.len()..];
+    if body.len() < 7 {
+        return Err(anyhow!("Address data is too short"));
+    }
     let mut values = Vec::new();
     for c in body.chars() {
-        let pos = BECH32_CHARSET.iter().position(|&b| b == c as u8)
+        let pos = BECH32_CHARSET
+            .iter()
+            .position(|&b| b == c as u8)
             .ok_or_else(|| anyhow!("Invalid character in address"))?;
         values.push(pos as u8);
     }
@@ -73,10 +93,19 @@ pub fn decode_pearl_address(coin: Coin, address: &str) -> Result<([u8; 32], u8)>
     if bech32_polymod(&all) != BECH32M_CONST {
         return Err(anyhow!("Invalid checksum"));
     }
-    
+
     // Data is values[:-6] (without checksum)
     let data = &values[..values.len() - 6];
+    if data.is_empty() {
+        return Err(anyhow!("Address has no witness version"));
+    }
     let witness_version = data[0];
+    // PearlTools currently builds and signs only BIP-86/P2TR (witness v1).
+    // Reject future witness versions until transaction construction preserves
+    // the decoded version instead of silently rewriting it to OP_1.
+    if witness_version != 1 {
+        return Err(anyhow!("Unsupported witness version: {}", witness_version));
+    }
     let witness_program = convert_bits(&data[1..], 5, 8, false)?;
     if witness_program.len() != 32 {
         return Err(anyhow!("Invalid witness program length"));
@@ -86,7 +115,14 @@ pub fn decode_pearl_address(coin: Coin, address: &str) -> Result<([u8; 32], u8)>
     Ok((program, witness_version))
 }
 
-pub fn encode_pearl_address(coin: Coin, witness_program: &[u8; 32], witness_version: u8) -> Result<String> {
+pub fn encode_pearl_address(
+    coin: Coin,
+    witness_program: &[u8; 32],
+    witness_version: u8,
+) -> Result<String> {
+    if witness_version != 1 {
+        return Err(anyhow!("Unsupported witness version: {}", witness_version));
+    }
     let hrp = coin.hrp();
     let converted = convert_bits(witness_program, 8, 5, true)?;
     let mut data_with_version = vec![witness_version];
@@ -146,5 +182,35 @@ mod tests {
         let (decoded_program, decoded_version) = decode_pearl_address(Coin::Mdl, &address).unwrap();
         assert_eq!(decoded_program, program);
         assert_eq!(decoded_version, 1);
+    }
+
+    #[test]
+    fn rejects_non_v1_witness_addresses() {
+        let program = [0x12u8; 32];
+        assert!(encode_pearl_address(Coin::Prl, &program, 2).is_err());
+
+        // Build a checksum-valid v2 address manually to exercise decoding.
+        let converted = convert_bits(&program, 8, 5, true).unwrap();
+        let mut data = vec![2];
+        data.extend(converted);
+        let mut checksum_input = bech32_hrp_expand("prl");
+        checksum_input.extend(&data);
+        checksum_input.extend_from_slice(&[0; 6]);
+        let polymod = bech32_polymod(&checksum_input) ^ BECH32M_CONST;
+        let mut address = String::from("prl1");
+        for value in data {
+            address.push(BECH32_CHARSET[value as usize] as char);
+        }
+        for i in 0..6 {
+            let value = ((polymod >> (5 * (5 - i))) & 31) as usize;
+            address.push(BECH32_CHARSET[value] as char);
+        }
+
+        assert!(decode_pearl_address(Coin::Prl, &address).is_err());
+    }
+
+    #[test]
+    fn rejects_non_zero_padding() {
+        assert!(convert_bits(&[0b1111_1111], 5, 8, false).is_err());
     }
 }

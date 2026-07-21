@@ -22,7 +22,9 @@ enum SecretBackend {
 impl SecretStore {
     /// 生产构造：走 OS keychain。
     pub fn new() -> Self {
-        Self { backend: SecretBackend::Keyring }
+        Self {
+            backend: SecretBackend::Keyring,
+        }
     }
 
     /// 测试/fallback：走内存 HashMap。
@@ -41,7 +43,8 @@ impl SecretStore {
             SecretBackend::Keyring => {
                 let entry = keyring::Entry::new(SERVICE_NAME, key)
                     .map_err(|e| SystemError::Keyring(e.to_string()))?;
-                entry.set_password(value)
+                entry
+                    .set_password(value)
                     .map_err(|e| SystemError::Keyring(e.to_string()))
             }
         }

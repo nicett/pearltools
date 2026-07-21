@@ -135,7 +135,10 @@ fn map_shares_three_status_variants() {
     let credited = &shares[0];
     assert_eq!(credited.block_height, 12345);
     assert_eq!(credited.submit_status, "credited");
-    assert_eq!(credited.window_id.as_deref(), Some("68784e4e7f5eb6c87c7995ec0de4ab6d0029f5b367122bff74dac42b591e42f0"));
+    assert_eq!(
+        credited.window_id.as_deref(),
+        Some("68784e4e7f5eb6c87c7995ec0de4ab6d0029f5b367122bff74dac42b591e42f0")
+    );
     assert_eq!(credited.window_reward_atomic, Some(250000000));
     assert_eq!(credited.credit_amount, Some(41205495));
     assert_eq!(credited.credit_type.as_deref(), Some("pplns"));
@@ -232,10 +235,16 @@ fn map_ledger_three_entry_type_variants() {
     assert_eq!(credit.amount_atomic, "5000000");
     assert_eq!(credit.amount_coin, "0.05");
     assert!(credit.affects_balance);
-    assert_eq!(credit.window_id.as_deref(), Some("848ae6d416eaf2b939f2c63be8a37bc7419715f128ff157bfb20ab58954979e6"));
+    assert_eq!(
+        credit.window_id.as_deref(),
+        Some("848ae6d416eaf2b939f2c63be8a37bc7419715f128ff157bfb20ab58954979e6")
+    );
     assert_eq!(credit.credit_type.as_deref(), Some("pplns"));
     assert_eq!(credit.end_block_height, Some(12345));
-    assert_eq!(credit.to_address.as_deref(), Some("prl1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"));
+    assert_eq!(
+        credit.to_address.as_deref(),
+        Some("prl1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh")
+    );
     assert_eq!(credit.batch_id, None);
     assert_eq!(credit.tx_hash, None);
 

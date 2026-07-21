@@ -51,9 +51,6 @@ pub fn secret_get(
 }
 
 #[tauri::command]
-pub fn secret_delete(
-    store: State<'_, Mutex<SecretStore>>,
-    key: String,
-) -> Result<(), SystemError> {
+pub fn secret_delete(store: State<'_, Mutex<SecretStore>>, key: String) -> Result<(), SystemError> {
     store.lock().unwrap().delete(&key)
 }

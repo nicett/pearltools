@@ -51,7 +51,11 @@ pub fn map_depth(raw: &Value) -> OrderBookDepth {
         .map(|arr| map_levels(arr))
         .unwrap_or_default();
     let sequence = raw.get("sequence").and_then(|v| v.as_i64());
-    OrderBookDepth { asks, bids, sequence }
+    OrderBookDepth {
+        asks,
+        bids,
+        sequence,
+    }
 }
 
 pub fn map_balance(raw: &Value) -> Balance {

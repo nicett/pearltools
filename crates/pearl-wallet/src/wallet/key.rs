@@ -12,10 +12,8 @@ type HmacSha512 = Hmac<sha2::Sha512>;
 
 const PURPOSE: u32 = 86;
 const CURVE_ORDER: [u8; 32] = [
-    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
-    0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B,
-    0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x41,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+    0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x41,
 ];
 
 pub fn generate_mnemonic() -> String {
@@ -31,21 +29,22 @@ pub fn generate_mnemonic() -> String {
 
 pub fn wif_to_private_key(wif: &str) -> Result<SecretKey> {
     // Base58 decode
-    let decoded = bs58::decode(wif).into_vec()
+    let decoded = bs58::decode(wif)
+        .into_vec()
         .map_err(|e| anyhow!("Invalid WIF: {}", e))?;
-    
+
     if decoded.len() != 38 && decoded.len() != 37 {
         return Err(anyhow!("Invalid WIF length: {}", decoded.len()));
     }
-    
+
     // Check prefix (0x80 for mainnet)
     if decoded[0] != 0x80 {
         return Err(anyhow!("Invalid WIF prefix: {}", decoded[0]));
     }
-    
+
     // Check suffix (0x01 for compressed)
     let compressed = decoded.len() == 38 && decoded[33] == 0x01;
-    
+
     // Verify checksum
     let payload = &decoded[..decoded.len() - 4];
     let checksum = &decoded[decoded.len() - 4..];
@@ -53,13 +52,13 @@ pub fn wif_to_private_key(wif: &str) -> Result<SecretKey> {
     if checksum != &hash[..4] {
         return Err(anyhow!("Invalid WIF checksum"));
     }
-    
+
     let key_bytes: [u8; 32] = if compressed {
         payload[1..33].try_into().unwrap()
     } else {
         payload[1..33].try_into().unwrap()
     };
-    
+
     SecretKey::from_bytes((&key_bytes).into()).map_err(|e| anyhow!("Invalid private key: {}", e))
 }
 
@@ -151,7 +150,12 @@ pub fn derive_private_key(seed: &[u8; 64], coin: Coin, index: u32) -> Result<Sec
 
 /// BIP-86 derivation with explicit change/internal flag. `change=0` is the
 /// external receive chain, `change=1` is the internal (change) chain.
-pub fn derive_private_key_full(seed: &[u8; 64], coin: Coin, change: u32, index: u32) -> Result<SecretKey> {
+pub fn derive_private_key_full(
+    seed: &[u8; 64],
+    coin: Coin,
+    change: u32,
+    index: u32,
+) -> Result<SecretKey> {
     let mut mac = HmacSha512::new_from_slice(b"Bitcoin seed")?;
     mac.update(seed);
     let result = mac.finalize().into_bytes();
@@ -179,7 +183,7 @@ fn compute_taproot_key(privkey: &SecretKey) -> Result<[u8; 32]> {
     let compressed = public_key.to_encoded_point(true);
     let parity_byte = compressed.as_bytes()[0];
     let mut x_only: [u8; 32] = compressed.as_bytes()[1..33].try_into()?;
-    
+
     // BIP-341: internal key must have even y-coordinate
     let internal_key = if parity_byte == 0x03 {
         // Odd y, negate the private key
@@ -302,7 +306,10 @@ mod tests {
 
         assert_ne!(external_0, change_0, "change/0 must differ from external/0");
         assert_ne!(external_1, change_1, "change/1 must differ from external/1");
-        assert_ne!(change_0, change_1, "change indices must produce distinct addresses");
+        assert_ne!(
+            change_0, change_1,
+            "change indices must produce distinct addresses"
+        );
         // Sanity: still valid Pearl addresses
         assert!(verify_address(Coin::Prl, &change_0));
         assert!(verify_address(Coin::Prl, &change_1));
@@ -322,7 +329,11 @@ mod tests {
     fn test_derive_mdl_address_format() {
         let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
         let address = derive_address(mnemonic, Coin::Mdl, 0).unwrap();
-        assert!(address.starts_with("mdl1"), "MDL address should start with mdl1, got {}", address);
+        assert!(
+            address.starts_with("mdl1"),
+            "MDL address should start with mdl1, got {}",
+            address
+        );
     }
 
     #[test]
@@ -330,7 +341,10 @@ mod tests {
         let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
         let prl = derive_address(mnemonic, Coin::Prl, 0).unwrap();
         let mdl = derive_address(mnemonic, Coin::Mdl, 0).unwrap();
-        assert_ne!(prl, mdl, "Different coin_type must yield different addresses");
+        assert_ne!(
+            prl, mdl,
+            "Different coin_type must yield different addresses"
+        );
     }
 
     #[test]
@@ -366,7 +380,8 @@ mod tests {
         )
         .unwrap();
         for i in 0..16u32 {
-            derive_private_key(&seed, Coin::Prl, i).unwrap_or_else(|e| panic!("idx {} failed: {}", i, e));
+            derive_private_key(&seed, Coin::Prl, i)
+                .unwrap_or_else(|e| panic!("idx {} failed: {}", i, e));
             super::derive_private_key_full(&seed, Coin::Prl, 1, i)
                 .unwrap_or_else(|e| panic!("change idx {} failed: {}", i, e));
         }
@@ -399,14 +414,23 @@ mod tests {
         println!("version={:?} lock_time={:?}", tx.version, tx.lock_time);
         println!("inputs={}", tx.input.len());
         for (i, txin) in tx.input.iter().enumerate() {
-            println!("  in[{}] prev={}:{} seq={:#x} witness_items={}",
-                i, txin.previous_output.txid, txin.previous_output.vout,
-                txin.sequence.0, txin.witness.len());
+            println!(
+                "  in[{}] prev={}:{} seq={:#x} witness_items={}",
+                i,
+                txin.previous_output.txid,
+                txin.previous_output.vout,
+                txin.sequence.0,
+                txin.witness.len()
+            );
         }
         println!("outputs={}", tx.output.len());
         for (i, txo) in tx.output.iter().enumerate() {
-            println!("  out[{}] value={} sats script={}",
-                i, txo.value.to_sat(), txo.script_pubkey.to_hex_string());
+            println!(
+                "  out[{}] value={} sats script={}",
+                i,
+                txo.value.to_sat(),
+                txo.script_pubkey.to_hex_string()
+            );
         }
         println!("txid = {}", tx.compute_txid());
         println!("vsize = {} weight = {}", tx.vsize(), tx.weight().to_wu());
@@ -422,10 +446,16 @@ mod test_derive {
         let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
         let address = derive_address(mnemonic, Coin::Prl, 0).unwrap();
-        assert!(address.starts_with("prl1"), "Address should start with prl1");
+        assert!(
+            address.starts_with("prl1"),
+            "Address should start with prl1"
+        );
         assert!(address.len() > 10, "Address should be valid length");
 
         let address1 = derive_address(mnemonic, Coin::Prl, 1).unwrap();
-        assert_ne!(address, address1, "Different indices should produce different addresses");
+        assert_ne!(
+            address, address1,
+            "Different indices should produce different addresses"
+        );
     }
 }

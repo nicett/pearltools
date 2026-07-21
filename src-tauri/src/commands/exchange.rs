@@ -119,10 +119,7 @@ pub async fn exchange_balances_spot(
 ) -> Result<Vec<Balance>, ExchangeError> {
     let client = lock_client(&state).await;
     let raw = client.get_spot_balances().await?;
-    let arr = raw
-        .as_array()
-        .cloned()
-        .unwrap_or_else(Vec::new);
+    let arr = raw.as_array().cloned().unwrap_or_else(Vec::new);
     Ok(arr.iter().map(mappers::map_balance).collect())
 }
 
@@ -193,7 +190,9 @@ pub async fn exchange_place_order(
         return Err(ExchangeError::Validation("市场不能为空".into()));
     }
     if side != "buy" && side != "sell" {
-        return Err(ExchangeError::Validation("交易方向无效，请使用 buy 或 sell".into()));
+        return Err(ExchangeError::Validation(
+            "交易方向无效，请使用 buy 或 sell".into(),
+        ));
     }
     if let Some(ref a) = amount {
         if *a <= Decimal::ZERO {
@@ -218,7 +217,10 @@ pub async fn exchange_place_order(
     let client = lock_client(&state).await;
     let raw = client.create_order(&body).await?;
     let order = mappers::map_order(&raw);
-    info!("[Exchange] 下单成功: id={}, state={}", order.id, order.state);
+    info!(
+        "[Exchange] 下单成功: id={}, state={}",
+        order.id, order.state
+    );
     Ok(order)
 }
 
@@ -264,8 +266,16 @@ pub async fn exchange_orders_list(
     let raw: Value = client
         .list_orders(
             market.as_deref(),
-            if state_refs.is_empty() { None } else { Some(&state_refs) },
-            if side_refs.is_empty() { None } else { Some(&side_refs) },
+            if state_refs.is_empty() {
+                None
+            } else {
+                Some(&state_refs)
+            },
+            if side_refs.is_empty() {
+                None
+            } else {
+                Some(&side_refs)
+            },
             limit,
         )
         .await?;
@@ -307,7 +317,10 @@ pub async fn exchange_withdraw_create(
     let client = lock_client(&state).await;
     let raw = client.create_withdraw(&body).await?;
     let withdraw = mappers::map_withdraw(&raw);
-    info!("[Exchange] 提币成功: id={}, status={}", withdraw.id, withdraw.status);
+    info!(
+        "[Exchange] 提币成功: id={}, status={}",
+        withdraw.id, withdraw.status
+    );
     Ok(withdraw)
 }
 
@@ -359,11 +372,7 @@ fn resolve_ws_endpoints(secrets: &SecretStore) -> (String, Option<(String, Strin
 /// - `exchange:ws:<channel>` 连接状态（`{ "kind": "connected" | "disconnected" | "error", ... }`）
 /// - 公开消息：`exchange:tickers` / `exchange:depth`（按 stream 后缀分发）
 /// - 私有消息：`exchange:order` / `exchange:balance`
-fn spawn_ws_forwarder(
-    app: AppHandle,
-    channel: &'static str,
-    mut rx: mpsc::Receiver<WsMessage>,
-) {
+fn spawn_ws_forwarder(app: AppHandle, channel: &'static str, mut rx: mpsc::Receiver<WsMessage>) {
     tauri::async_runtime::spawn(async move {
         let status_event = format!("exchange:ws:{channel}");
         while let Some(msg) = rx.recv().await {
@@ -378,10 +387,7 @@ fn spawn_ws_forwarder(
                 }
                 WsMessage::Error(e) => {
                     error!("[WS:{channel}] 连接错误: {e}");
-                    let _ = app.emit(
-                        &status_event,
-                        json!({ "kind": "error", "message": e }),
-                    );
+                    let _ = app.emit(&status_event, json!({ "kind": "error", "message": e }));
                 }
                 WsMessage::Message(value) => {
                     dispatch_payload(&app, channel, &value);
@@ -397,6 +403,7 @@ fn spawn_ws_forwarder(
 /// 这里做最小映射：
 /// - 公开：`trades` → `exchange:trades`；`tickers` → `exchange:tickers`；`depth` → `exchange:depth`。
 /// - 私有：`order` → `exchange:order`；`trade` → `exchange:trade`；`balance` → `exchange:balance`。
+///
 /// 命中以外的消息原样推到通用 `exchange:ws:<channel>:raw` 事件。
 fn dispatch_payload(app: &AppHandle, channel: &str, value: &Value) {
     if let Some(obj) = value.as_object() {
@@ -424,10 +431,7 @@ fn dispatch_payload(app: &AppHandle, channel: &str, value: &Value) {
             }
         }
     }
-    let _ = app.emit(
-        &format!("exchange:ws:{channel}:raw"),
-        value.clone(),
-    );
+    let _ = app.emit(&format!("exchange:ws:{channel}:raw"), value.clone());
 }
 
 /// 启动 SafeTrade WebSocket：分别建立公开 / 私有连接并订阅默认 streams。

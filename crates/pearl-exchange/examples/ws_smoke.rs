@@ -10,15 +10,14 @@ async fn main() {
     println!("=== 公开 WS: wss://safe.trade/api/v2/websocket/public ===");
     {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<WsMessage>(100);
-        let mut ws = WsConnection::new(
-            "wss://safe.trade/api/v2/websocket/public",
-            None,
-            None,
-        );
+        let mut ws = WsConnection::new("wss://safe.trade/api/v2/websocket/public", None, None);
 
         match ws.start(tx).await {
             Ok(_) => println!("WS public start OK"),
-            Err(e) => { println!("WS public start ERROR: {e}"); return; }
+            Err(e) => {
+                println!("WS public start ERROR: {e}");
+                return;
+            }
         }
 
         ws.subscribe(&["global.tickers", "prlusdt.depth"]);
@@ -69,7 +68,10 @@ async fn main() {
 
         match ws.start(tx).await {
             Ok(_) => println!("WS private start OK"),
-            Err(e) => { println!("WS private start ERROR: {e}"); return; }
+            Err(e) => {
+                println!("WS private start ERROR: {e}");
+                return;
+            }
         }
 
         ws.subscribe(&["order", "balance"]);

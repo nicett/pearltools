@@ -11,13 +11,22 @@ async fn main() {
         Ok(c) => {
             println!("configured={}, online={}", c.configured, c.online);
             println!("address={}", c.address);
-            println!("summary: workers={}, sessions={}, gpus={}, hashrate={:.0}",
-                c.summary.worker_count, c.summary.session_count,
-                c.summary.reported_gpus, c.summary.reported_hashrate);
+            println!(
+                "summary: workers={}, sessions={}, gpus={}, hashrate={:.0}",
+                c.summary.worker_count,
+                c.summary.session_count,
+                c.summary.reported_gpus,
+                c.summary.reported_hashrate
+            );
             for w in c.workers.iter().take(4) {
-                println!("  worker={}: hashrate={:.0}, gpus={}, stale={}, client={}",
-                    w.worker, w.reported_hashrate, w.reported_gpus, w.stale,
-                    w.client_info.version.as_str());
+                println!(
+                    "  worker={}: hashrate={:.0}, gpus={}, stale={}, client={}",
+                    w.worker,
+                    w.reported_hashrate,
+                    w.reported_gpus,
+                    w.stale,
+                    w.client_info.version.as_str()
+                );
             }
         }
         Err(e) => println!("ERROR: {e}"),
@@ -28,8 +37,10 @@ async fn main() {
         Ok(rows) => {
             println!("shares count: {}", rows.len());
             for s in rows.iter().take(3) {
-                println!("  block={}, shares={}, submit_status={}, credit_amount={:?}",
-                    s.block_height, s.shares, s.submit_status, s.credit_amount);
+                println!(
+                    "  block={}, shares={}, submit_status={}, credit_amount={:?}",
+                    s.block_height, s.shares, s.submit_status, s.credit_amount
+                );
             }
         }
         Err(e) => println!("ERROR: {e}"),
@@ -40,8 +51,10 @@ async fn main() {
         Ok(rows) => {
             println!("pending shares count: {}", rows.len());
             for s in rows.iter() {
-                println!("  block={}, shares={}, pending_estimate={:?}",
-                    s.block_height, s.shares, s.pending_estimate_atomic);
+                println!(
+                    "  block={}, shares={}, pending_estimate={:?}",
+                    s.block_height, s.shares, s.pending_estimate_atomic
+                );
             }
         }
         Err(e) => println!("ERROR: {e}"),
@@ -52,7 +65,10 @@ async fn main() {
         Ok(rows) => {
             println!("error shares count: {}", rows.len());
             for s in rows.iter() {
-                println!("  block={}, submit_status={}", s.block_height, s.submit_status);
+                println!(
+                    "  block={}, submit_status={}",
+                    s.block_height, s.submit_status
+                );
             }
         }
         Err(e) => println!("ERROR: {e}"),
@@ -63,9 +79,13 @@ async fn main() {
         Ok(entries) => {
             println!("ledger count: {}", entries.len());
             for e in entries.iter().take(5) {
-                println!("  type={}, dir={}, amount_coin={}, txid={:?}",
-                    e.entry_type, e.direction, e.amount_coin,
-                    e.tx_hash.as_deref().unwrap_or("-"));
+                println!(
+                    "  type={}, dir={}, amount_coin={}, txid={:?}",
+                    e.entry_type,
+                    e.direction,
+                    e.amount_coin,
+                    e.tx_hash.as_deref().unwrap_or("-")
+                );
             }
         }
         Err(e) => println!("ERROR: {e}"),

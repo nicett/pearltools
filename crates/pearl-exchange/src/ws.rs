@@ -1,4 +1,4 @@
-﻿//! SafeTrade WebSocket 客户端：单连接 + 自动重连 + 订阅缓存 + Cloudflare 握手头。
+//! SafeTrade WebSocket 客户端：单连接 + 自动重连 + 订阅缓存 + Cloudflare 握手头。
 //!
 //! 设计要点：
 //! - 外层重连 loop：禁用任何"复用连接"的内置重连，每轮重新构造握手请求，
@@ -22,14 +22,14 @@ use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
 use tokio::task::JoinHandle;
+use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::handshake::client::generate_key;
 use tokio_tungstenite::tungstenite::http::header::{
     CONNECTION, HOST, ORIGIN, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION, UPGRADE, USER_AGENT,
 };
 use tokio_tungstenite::tungstenite::http::Request;
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::Error as TungsteniteError;
-use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message;
 
 use crate::auth;
 use crate::cf::{CF_ORIGIN, CF_UA};
@@ -155,7 +155,10 @@ impl WsConnection {
     /// - 未连接时命令被丢弃，重连后由缓存自动重发。
     pub fn subscribe(&self, streams: &[&str]) {
         let new_streams: Vec<String> = {
-            let mut cache = self.subscribed_streams.lock().expect("subscribed_streams mutex");
+            let mut cache = self
+                .subscribed_streams
+                .lock()
+                .expect("subscribed_streams mutex");
             let mut added = Vec::new();
             for s in streams {
                 let owned = s.to_string();
@@ -176,7 +179,10 @@ impl WsConnection {
     /// 取消订阅 streams：从缓存移除并（若已连接）立即发送 unsubscribe。
     pub fn unsubscribe(&self, streams: &[&str]) {
         let removed: Vec<String> = {
-            let mut cache = self.subscribed_streams.lock().expect("subscribed_streams mutex");
+            let mut cache = self
+                .subscribed_streams
+                .lock()
+                .expect("subscribed_streams mutex");
             let mut gone = Vec::new();
             for s in streams {
                 let owned = s.to_string();
@@ -196,12 +202,18 @@ impl WsConnection {
 
     /// 当前缓存的订阅副本。
     pub fn subscribed_streams(&self) -> Vec<String> {
-        self.subscribed_streams.lock().expect("subscribed_streams mutex").clone()
+        self.subscribed_streams
+            .lock()
+            .expect("subscribed_streams mutex")
+            .clone()
     }
 
     /// 后台任务是否仍在运行。
     pub fn is_running(&self) -> bool {
-        self.task.as_ref().map(|t| !t.is_finished()).unwrap_or(false)
+        self.task
+            .as_ref()
+            .map(|t| !t.is_finished())
+            .unwrap_or(false)
     }
 }
 
@@ -228,10 +240,13 @@ async fn run_loop(
 
     while !stop_flag.load(Ordering::SeqCst) {
         // 每轮重新构造握手请求 —— 私有连接每轮重新生成 nonce。
-        let request = match build_request(&url, private, api_key.as_deref(), api_secret.as_deref()) {
+        let request = match build_request(&url, private, api_key.as_deref(), api_secret.as_deref())
+        {
             Ok(r) => r,
             Err(e) => {
-                let _ = tx.send(WsMessage::Error(format!("构建握手请求失败: {e}"))).await;
+                let _ = tx
+                    .send(WsMessage::Error(format!("构建握手请求失败: {e}")))
+                    .await;
                 if !sleep_or_stop(&stop_flag, &stop_notify, backoff_secs).await {
                     return;
                 }
@@ -257,7 +272,8 @@ async fn run_loop(
                 }
 
                 // 内层 loop：同时处理 ws 入站消息、出站命令、心跳 ping。
-                let mut ping_ticker = tokio::time::interval(Duration::from_secs(PING_INTERVAL_SECS));
+                let mut ping_ticker =
+                    tokio::time::interval(Duration::from_secs(PING_INTERVAL_SECS));
                 ping_ticker.tick().await; // 跳过首次立即触发
                 let mut disconnected = false;
 
@@ -324,25 +340,31 @@ async fn run_loop(
                         let status = resp.status();
                         let body = resp.body().as_deref().unwrap_or(b"");
                         let body_str = String::from_utf8_lossy(body);
-                        let detail = if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body_str) {
-                            if let Some(errs) = v.get("errors").and_then(|a| a.as_array()) {
-                                errs.iter()
-                                    .filter_map(|s| s.as_str())
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            } else if let Some(s) = v.get("error").and_then(|s| s.as_str()) {
-                                s.to_string()
-                            } else if let Some(s) = v.get("message").and_then(|s| s.as_str()) {
-                                s.to_string()
+                        let detail =
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body_str) {
+                                if let Some(errs) = v.get("errors").and_then(|a| a.as_array()) {
+                                    errs.iter()
+                                        .filter_map(|s| s.as_str())
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                } else if let Some(s) = v.get("error").and_then(|s| s.as_str()) {
+                                    s.to_string()
+                                } else if let Some(s) = v.get("message").and_then(|s| s.as_str()) {
+                                    s.to_string()
+                                } else {
+                                    body_str.to_string()
+                                }
+                            } else if body_str.is_empty() {
+                                status.canonical_reason().unwrap_or("").to_string()
                             } else {
                                 body_str.to_string()
-                            }
-                        } else if body_str.is_empty() {
-                            status.canonical_reason().unwrap_or("").to_string()
-                        } else {
-                            body_str.to_string()
-                        };
-                        format!("HTTP {} {}: {}", status.as_u16(), status.canonical_reason().unwrap_or(""), detail)
+                            };
+                        format!(
+                            "HTTP {} {}: {}",
+                            status.as_u16(),
+                            status.canonical_reason().unwrap_or(""),
+                            detail
+                        )
                     }
                     _ => e.to_string(),
                 };
@@ -370,9 +392,9 @@ fn build_request(
     api_secret: Option<&str>,
 ) -> Result<Request<()>, ExchangeError> {
     // 解析 URL 提取 host（手动构造 Request 时 tungstenite 不会自动加 Host 头）
-    let parsed = url::Url::parse(url)
-        .map_err(|e| ExchangeError::Ws(format!("无效 URL: {e}")))?;
-    let host = parsed.host_str()
+    let parsed = url::Url::parse(url).map_err(|e| ExchangeError::Ws(format!("无效 URL: {e}")))?;
+    let host = parsed
+        .host_str()
         .ok_or_else(|| ExchangeError::Ws("URL 无 host".into()))?;
     let host_value = if let Some(port) = parsed.port() {
         format!("{}:{}", host, port)
@@ -393,7 +415,11 @@ fn build_request(
     if private {
         let (k, s) = match (api_key, api_secret) {
             (Some(k), Some(s)) => (k, s),
-            _ => return Err(ExchangeError::Auth("私有 WS 需要 api_key / api_secret".into())),
+            _ => {
+                return Err(ExchangeError::Auth(
+                    "私有 WS 需要 api_key / api_secret".into(),
+                ))
+            }
         };
         let headers = auth::auth_headers(k, s);
         let req_headers = builder.headers_mut().expect("builder headers");
@@ -489,7 +515,10 @@ mod tests {
     fn subscribe_caches_dedup() {
         let ws = WsConnection::new("wss://x", None, None);
         ws.subscribe(&["a", "b", "a"]);
-        assert_eq!(ws.subscribed_streams(), vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(
+            ws.subscribed_streams(),
+            vec!["a".to_string(), "b".to_string()]
+        );
     }
 
     #[test]
@@ -497,7 +526,10 @@ mod tests {
         let ws = WsConnection::new("wss://x", None, None);
         ws.subscribe(&["a", "b", "c"]);
         ws.unsubscribe(&["b"]);
-        assert_eq!(ws.subscribed_streams(), vec!["a".to_string(), "c".to_string()]);
+        assert_eq!(
+            ws.subscribed_streams(),
+            vec!["a".to_string(), "c".to_string()]
+        );
     }
 
     #[test]

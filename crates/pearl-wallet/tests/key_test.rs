@@ -13,21 +13,30 @@ fn derive_address_is_deterministic() {
     let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     let addr0 = key::derive_address(mnemonic, Coin::Prl, 0).unwrap();
     let addr0_again = key::derive_address(mnemonic, Coin::Prl, 0).unwrap();
-    assert_eq!(addr0, addr0_again, "same mnemonic+index must give same address");
+    assert_eq!(
+        addr0, addr0_again,
+        "same mnemonic+index must give same address"
+    );
 }
 
 #[test]
 fn derive_address_starts_with_prl1() {
     let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     let addr = key::derive_address(mnemonic, Coin::Prl, 0).unwrap();
-    assert!(addr.starts_with("prl1"), "address should start with prl1, got: {addr}");
+    assert!(
+        addr.starts_with("prl1"),
+        "address should start with prl1, got: {addr}"
+    );
 }
 
 #[test]
 fn verify_address_accepts_valid() {
     let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     let addr = key::derive_address(mnemonic, Coin::Prl, 0).unwrap();
-    assert!(key::verify_address(Coin::Prl, &addr), "derived address should verify");
+    assert!(
+        key::verify_address(Coin::Prl, &addr),
+        "derived address should verify"
+    );
 }
 
 #[test]

@@ -35,6 +35,7 @@ import {
   walletList,
   walletCreate,
   walletImport,
+  walletRescan,
   walletImportKey,
   walletExport,
   walletSwitch,
@@ -46,7 +47,7 @@ import {
   type ExportWalletResponse,
   type WalletInfoResponse,
 } from "@/api/wallet";
-import { Trash2 } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
 import { errMsg, truncate, formatTime } from "@/lib/utils";
 
 async function copyToClipboard(text: string, label = "已复制") {
@@ -93,6 +94,9 @@ export function WalletPage() {
     activeWallet?.first_address ??
     addressesQ.data?.addresses?.[0]?.address ??
     "";
+  const canRepairWallet = activeWallet?.kind === "mnemonic";
+  const walletNeedsRepair =
+    canRepairWallet && activeWallet.discovery_complete === false;
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ["wallet"] });
@@ -109,13 +113,11 @@ export function WalletPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState("");
-  const [createPassphrase, setCreatePassphrase] = useState("");
   const [createdMnemonic, setCreatedMnemonic] = useState<string | null>(null);
   const [createdBackedUp, setCreatedBackedUp] = useState(false);
 
   const resetCreateDialog = () => {
     setCreateName("");
-    setCreatePassphrase("");
     setCreatedMnemonic(null);
     setCreatedBackedUp(false);
   };
@@ -139,21 +141,23 @@ export function WalletPage() {
   const [importTab, setImportTab] = useState<"mnemonic" | "wif">("mnemonic");
   const [impName, setImpName] = useState("");
   const [impMnemonic, setImpMnemonic] = useState("");
-  const [impPassphrase, setImpPassphrase] = useState("");
   const [impWif, setImpWif] = useState("");
 
   const resetImportDialog = () => {
     setImpName("");
     setImpMnemonic("");
-    setImpPassphrase("");
     setImpWif("");
     setImportTab("mnemonic");
   };
 
   const importMnemonicMut = useMutation({
     mutationFn: walletImport,
-    onSuccess: () => {
-      toast.success("钱包已导入");
+    onSuccess: (response) => {
+      if (response.discovery_complete) {
+        toast.success("钱包已导入，钱包数据已恢复");
+      } else {
+        toast.warning("钱包已导入，但余额和交易记录可能未完整同步");
+      }
       setImportOpen(false);
       resetImportDialog();
       invalidateAll();
@@ -210,6 +214,19 @@ export function WalletPage() {
       invalidateAll();
     },
     onError: (e) => toast.error(errMsg(e)),
+  });
+
+  const rescanMut = useMutation({
+    mutationFn: (walletId: string) => walletRescan({ walletId }),
+    onSuccess: (response) => {
+      if (response.discovery_complete) {
+        toast.success("余额和交易记录已修复");
+      } else {
+        toast.warning("修复未完成，请检查节点连接后重试");
+      }
+      invalidateAll();
+    },
+    onError: (error) => toast.error(errMsg(error)),
   });
 
   const deleteEnabled =
@@ -466,6 +483,41 @@ export function WalletPage() {
                       </Button>
                     </div>
                   </div>
+                  {walletNeedsRepair && (
+                    <div className="border border-warning/40 bg-warning/5 p-3 text-xs">
+                      <div className="font-medium text-warning">
+                        钱包数据未完整同步
+                      </div>
+                      <p className="mt-1 text-muted">
+                        余额或交易记录可能不完整。
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2"
+                        onClick={() => rescanMut.mutate(activeWallet.id)}
+                        disabled={rescanMut.isPending}
+                      >
+                        <RefreshCw className="size-3" />
+                        {rescanMut.isPending ? "修复中…" : "立即修复"}
+                      </Button>
+                    </div>
+                  )}
+                  {canRepairWallet && !walletNeedsRepair && (
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => rescanMut.mutate(activeWallet.id)}
+                        disabled={rescanMut.isPending}
+                      >
+                        <RefreshCw className="size-3" />
+                        {rescanMut.isPending
+                          ? "修复中…"
+                          : "修复余额/交易记录"}
+                      </Button>
+                    </div>
+                  )}
                 </>
               )}
             </CardContent>
@@ -521,15 +573,6 @@ export function WalletPage() {
                   placeholder="My Wallet"
                 />
               </div>
-              <div className="space-y-2">
-                <Label>密码短语（可选，建议留空）</Label>
-                <Input
-                  type="password"
-                  value={createPassphrase}
-                  onChange={(e) => setCreatePassphrase(e.target.value)}
-                  placeholder=""
-                />
-              </div>
               <DialogFooter>
                 <DialogClose asChild>
                   <Button variant="outline">取消</Button>
@@ -538,7 +581,6 @@ export function WalletPage() {
                   onClick={() =>
                     createMut.mutate({
                         name: createName.trim() || undefined,
-                        passphrase: createPassphrase || undefined,
                         coin: activeCoin,
                       })
                   }
@@ -631,14 +673,6 @@ export function WalletPage() {
                   placeholder="abandon abandon abandon ..."
                 />
               </div>
-              <div className="space-y-2">
-                <Label>密码短语（可选）</Label>
-                <Input
-                  type="password"
-                  value={impPassphrase}
-                  onChange={(e) => setImpPassphrase(e.target.value)}
-                />
-              </div>
               <DialogFooter>
                 <DialogClose asChild>
                   <Button variant="outline">取消</Button>
@@ -648,7 +682,6 @@ export function WalletPage() {
                     importMnemonicMut.mutate({
                         mnemonic: impMnemonic.trim(),
                         name: impName.trim() || undefined,
-                        passphrase: impPassphrase || undefined,
                         coin: activeCoin,
                       })
                   }
@@ -658,7 +691,7 @@ export function WalletPage() {
                     !impMnemonic.trim()
                   }
                 >
-                  导入
+                  {importMnemonicMut.isPending ? "恢复钱包数据…" : "导入"}
                 </Button>
               </DialogFooter>
             </TabsContent>

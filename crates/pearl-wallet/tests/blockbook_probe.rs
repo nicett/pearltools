@@ -12,7 +12,8 @@ async fn get(path: &str) -> Value {
     if status != 200 {
         panic!("GET {} -> {} : {}", url, status, body);
     }
-    serde_json::from_str(&body).unwrap_or_else(|e| panic!("parse {} failed: {} body={}", url, e, body))
+    serde_json::from_str(&body)
+        .unwrap_or_else(|e| panic!("parse {} failed: {} body={}", url, e, body))
 }
 
 #[tokio::test]
@@ -24,10 +25,16 @@ async fn probe_address_fields() {
         return;
     }
     let data = get(&format!("/api/v1/address/{}", addr)).await;
-    println!("addr keys = {:?}", data.as_object().map(|o| o.keys().collect::<Vec<_>>()));
+    println!(
+        "addr keys = {:?}",
+        data.as_object().map(|o| o.keys().collect::<Vec<_>>())
+    );
     println!("balance = {:?}", data.get("balance"));
     println!("unconfirmedBalance = {:?}", data.get("unconfirmedBalance"));
-    println!("txs = {:?}", data.get("txs").map(|v| v.as_array().map(Vec::len)));
+    println!(
+        "txs = {:?}",
+        data.get("txs").map(|v| v.as_array().map(Vec::len))
+    );
 }
 
 #[tokio::test]

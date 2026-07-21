@@ -1,16 +1,27 @@
+use pearl_system::config::AppConfig;
 use pearl_wallet::api::address;
 use pearl_wallet::api::wallet;
 use pearl_wallet::coin::Coin;
 use pearl_wallet::state::WalletState;
-use pearl_system::config::AppConfig;
+use std::sync::OnceLock;
+use tempfile::TempDir;
+
+static TEST_WALLET_DIR: OnceLock<TempDir> = OnceLock::new();
 
 fn test_state() -> WalletState {
+    TEST_WALLET_DIR.get_or_init(|| {
+        let directory = tempfile::tempdir().expect("create isolated wallet test directory");
+        std::env::set_var("PEARLTOOLS_WALLET_DIR", directory.path());
+        directory
+    });
     WalletState::from_config(AppConfig::default_config())
 }
 
 fn validate(addr: &str) -> bool {
     let state = test_state();
-    let q = address::ValidateAddressQuery { address: addr.to_string() };
+    let q = address::ValidateAddressQuery {
+        address: addr.to_string(),
+    };
     address::validate_address(&state, q).valid
 }
 
@@ -25,10 +36,7 @@ fn create_and_list_wallet() {
     };
     let resp = futures::executor::block_on(wallet::create_wallet(&state, req)).unwrap();
     assert_eq!(resp.name, "TestWallet");
-    assert!(
-        resp.mnemonic.is_some(),
-        "should return mnemonic on create"
-    );
+    assert!(resp.mnemonic.is_some(), "should return mnemonic on create");
 
     // 列出钱包
     let list = futures::executor::block_on(wallet::list_wallets(&state)).unwrap();

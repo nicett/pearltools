@@ -5,7 +5,7 @@ use crate::state::WalletState;
 use crate::wallet::key::{
     derive_address, private_key_to_address, verify_address, wif_to_private_key,
 };
-use crate::wallet::storage::{load_wallets, save_wallets, Secret, WalletFile};
+use crate::wallet::storage::{load_wallets, save_wallets, wallet_write_lock, Secret, WalletFile};
 
 #[derive(Serialize)]
 pub struct AddressResponse {
@@ -30,19 +30,16 @@ fn get_wallet_address(wallet: &WalletFile, index: u32) -> Result<String, WalletE
         Secret::Wif(wif) => {
             let privkey = wif_to_private_key(wif)
                 .map_err(|e| WalletError::Internal(anyhow::anyhow!("Invalid WIF: {}", e)))?;
-            private_key_to_address(&privkey, coin)
-                .map_err(|e| WalletError::Internal(anyhow::anyhow!("Failed to derive address: {}", e)))
+            private_key_to_address(&privkey, coin).map_err(|e| {
+                WalletError::Internal(anyhow::anyhow!("Failed to derive address: {}", e))
+            })
         }
-        Secret::Mnemonic(mnemonic) => {
-            derive_address(mnemonic, coin, index)
-                .map_err(|e| WalletError::Internal(anyhow::anyhow!("Failed to derive address: {}", e)))
-        }
+        Secret::Mnemonic(mnemonic) => derive_address(mnemonic, coin, index)
+            .map_err(|e| WalletError::Internal(anyhow::anyhow!("Failed to derive address: {}", e))),
     }
 }
 
-pub async fn list_addresses(
-    state: &WalletState,
-) -> Result<AddressListResponse, WalletError> {
+pub async fn list_addresses(state: &WalletState) -> Result<AddressListResponse, WalletError> {
     let store = load_wallets(None)
         .map_err(|e| WalletError::NotFound(format!("Failed to load wallets: {}", e)))?;
     let wallet = crate::api::wallet::select_wallet_for_coin(state, &store)
@@ -76,13 +73,17 @@ pub async fn new_address(
     state: &WalletState,
     req: NewAddressRequest,
 ) -> Result<AddressResponse, WalletError> {
+    let _write_guard = wallet_write_lock();
     let mut store = load_wallets(None)
         .map_err(|e| WalletError::NotFound(format!("Failed to load wallets: {}", e)))?;
     let active_id = crate::api::wallet::select_wallet_for_coin(state, &store)
         .map(|w| w.id.clone())
         .ok_or_else(|| WalletError::NotFound("当前币种无钱包，请创建或导入".to_string()))?;
 
-    let wallet = store.wallets.iter_mut().find(|w| w.id == active_id)
+    let wallet = store
+        .wallets
+        .iter_mut()
+        .find(|w| w.id == active_id)
         .ok_or_else(|| WalletError::NotFound(active_id.clone()))?;
 
     let mnemonic = match &wallet.secret {
@@ -95,13 +96,20 @@ pub async fn new_address(
     };
 
     let count = req.count.unwrap_or(1);
+    if count == 0 || count > 100 {
+        return Err(WalletError::Internal(anyhow::anyhow!(
+            "Address count must be between 1 and 100"
+        )));
+    }
     let new_index = wallet.address_count;
     let coin = wallet.coin;
 
-    wallet.address_count += count;
+    wallet.address_count = wallet
+        .address_count
+        .checked_add(count)
+        .ok_or_else(|| WalletError::Internal(anyhow::anyhow!("Address index overflow")))?;
 
-    save_wallets(&store, None)
-        .map_err(|e| anyhow::anyhow!("Failed to save wallet: {}", e))?;
+    save_wallets(&store, None).map_err(|e| anyhow::anyhow!("Failed to save wallet: {}", e))?;
 
     let addr = derive_address(&mnemonic, coin, new_index)
         .map_err(|e| anyhow::anyhow!("Failed to derive address: {}", e))?;

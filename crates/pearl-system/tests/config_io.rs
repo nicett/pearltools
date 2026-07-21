@@ -29,7 +29,12 @@ fn save_sets_0600_permissions_on_unix() {
     {
         use std::os::unix::fs::PermissionsExt;
         let perms = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(perms & 0o777, 0o600, "perms should be 0600, got {:o}", perms);
+        assert_eq!(
+            perms & 0o777,
+            0o600,
+            "perms should be 0600, got {:o}",
+            perms
+        );
     }
 }
 

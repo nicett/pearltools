@@ -1,7 +1,5 @@
 use pearl_wallet::coin::Coin;
-use pearl_wallet::wallet::storage::{
-    load_wallets, save_wallets, Secret, WalletFile, WalletStore,
-};
+use pearl_wallet::wallet::storage::{load_wallets, save_wallets, Secret, WalletFile, WalletStore};
 use tempfile::tempdir;
 
 #[test]

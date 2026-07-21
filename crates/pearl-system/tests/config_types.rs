@@ -6,7 +6,10 @@ fn default_config_has_pearl_fortune_pool() {
     assert_eq!(cfg.mining.pools.len(), 1);
     assert_eq!(cfg.mining.pools[0].id, "pearl_fortune");
     assert_eq!(cfg.mining.pools[0].label, "Pearl Fortune");
-    assert_eq!(cfg.mining.pools[0].base_url, "https://pearlfortune.org/api/v1");
+    assert_eq!(
+        cfg.mining.pools[0].base_url,
+        "https://pearlfortune.org/api/v1"
+    );
     assert!(cfg.mining.pools[0].enabled);
     assert_eq!(cfg.mining.pools[0].poll_interval_sec, 15);
 }
@@ -22,7 +25,10 @@ fn default_config_safetrade_disabled() {
 #[test]
 fn default_config_blockbook_urls() {
     let cfg = AppConfig::default_config();
-    assert_eq!(cfg.blockbook.mainnet_url, "https://blockbook.pearlresearch.ai");
+    assert_eq!(
+        cfg.blockbook.mainnet_url,
+        "https://blockbook.pearlresearch.ai"
+    );
 }
 
 #[test]

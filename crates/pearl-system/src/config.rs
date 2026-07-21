@@ -13,15 +13,17 @@ pub struct AppConfig {
     pub setup_completed: bool,
 }
 
-fn true_fn() -> bool { true }
+fn true_fn() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MdlConfig {
     pub blockbook: BlockbookConfig,
 }
 
-impl MdlConfig {
-    pub fn default() -> Self {
+impl Default for MdlConfig {
+    fn default() -> Self {
         Self {
             blockbook: BlockbookConfig {
                 mainnet_url: "https://explorer.modeloslab.xyz".to_string(),
@@ -127,22 +129,24 @@ impl AppConfig {
     }
 }
 
+use crate::error::SystemError;
 use std::fs;
 use std::path::{Path, PathBuf};
-use crate::error::SystemError;
 
 impl AppConfig {
     /// 真实配置文件路径（跨平台）。
     pub fn config_path() -> Result<PathBuf, SystemError> {
-        let base = dirs::config_dir()
-            .ok_or_else(|| SystemError::Config("无法确定配置目录".into()))?;
+        let base =
+            dirs::config_dir().ok_or_else(|| SystemError::Config("无法确定配置目录".into()))?;
         Ok(base.join("pearltools").join("config.toml"))
     }
 
     /// 确保配置目录存在。
     pub fn ensure_config_dir() -> Result<PathBuf, SystemError> {
         let path = Self::config_path()?;
-        let dir = path.parent().ok_or_else(|| SystemError::Config("配置路径无父目录".into()))?;
+        let dir = path
+            .parent()
+            .ok_or_else(|| SystemError::Config("配置路径无父目录".into()))?;
         fs::create_dir_all(dir)?;
         Ok(dir.to_path_buf())
     }
@@ -224,6 +228,9 @@ default_address = ""
 setup_completed = false
 "#;
         let cfg: AppConfig = toml::from_str(toml).unwrap();
-        assert_eq!(cfg.mdl.blockbook.mainnet_url, "https://explorer.modeloslab.xyz");
+        assert_eq!(
+            cfg.mdl.blockbook.mainnet_url,
+            "https://explorer.modeloslab.xyz"
+        );
     }
 }

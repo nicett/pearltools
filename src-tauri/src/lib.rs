@@ -55,7 +55,10 @@ pub fn run() {
                 ws_private: std::sync::Arc::new(TokioMutex::new(None)),
             };
             app.manage(exchange_state);
-            info!("交易所模块初始化完成 (market={}, credentials={})", safetrade_cfg.default_market, has_credentials);
+            info!(
+                "交易所模块初始化完成 (market={}, credentials={})",
+                safetrade_cfg.default_market, has_credentials
+            );
 
             // 矿池状态：从配置读取首个 enabled 的池，创建 PearlFortuneClient。
             let mining_cfg = AppConfig::load()
@@ -75,7 +78,10 @@ pub fn run() {
                     polling_task: std::sync::Arc::new(TokioMutex::new(None)),
                 };
                 app.manage(mining_state);
-                info!("矿池模块初始化完成 (pool={}, interval={}s)", pool.label, pool.poll_interval_sec);
+                info!(
+                    "矿池模块初始化完成 (pool={}, interval={}s)",
+                    pool.label, pool.poll_interval_sec
+                );
             }
 
             info!("所有模块初始化完成");
@@ -95,6 +101,7 @@ pub fn run() {
             commands::wallet::wallet_list,
             commands::wallet::wallet_create,
             commands::wallet::wallet_import,
+            commands::wallet::wallet_rescan,
             commands::wallet::wallet_import_key,
             commands::wallet::wallet_switch,
             commands::wallet::wallet_delete,

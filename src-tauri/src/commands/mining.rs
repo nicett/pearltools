@@ -8,8 +8,7 @@ use pearl_mining::client::PearlFortuneClient;
 use pearl_mining::error::MiningError;
 use pearl_mining::state::MiningState;
 use pearl_mining::types::{
-    LedgerEntry, MarketPrice, MinerConnections, MinerOverview, PoolBlockPage, PoolSummary,
-    ShareRow,
+    LedgerEntry, MarketPrice, MinerConnections, MinerOverview, PoolBlockPage, PoolSummary, ShareRow,
 };
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
@@ -92,9 +91,7 @@ pub async fn pool_summary(
 
 /// 拉取 PRL/USD 行情。
 #[tauri::command]
-pub async fn pool_market_price(
-    state: State<'_, MiningState>,
-) -> Result<MarketPrice, MiningError> {
+pub async fn pool_market_price(state: State<'_, MiningState>) -> Result<MarketPrice, MiningError> {
     let client = lock_client(&state).await;
     client.get_market_price().await
 }

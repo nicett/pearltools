@@ -6,7 +6,11 @@ pub enum ExchangeError {
     Auth(String),
 
     #[error("API 错误 {status}: {message}")]
-    Api { status: u16, message: String, body: Option<serde_json::Value> },
+    Api {
+        status: u16,
+        message: String,
+        body: Option<serde_json::Value>,
+    },
 
     #[error("网络错误: {0}")]
     Network(String),
@@ -36,7 +40,9 @@ impl serde::Serialize for ExchangeError {
                 s.serialize_field("kind", "auth")?;
                 s.serialize_field("message", m)?;
             }
-            Self::Api { status, message, .. } => {
+            Self::Api {
+                status, message, ..
+            } => {
                 s.serialize_field("kind", "api")?;
                 s.serialize_field("message", message)?;
                 s.serialize_field("status", status)?;

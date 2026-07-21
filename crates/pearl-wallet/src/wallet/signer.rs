@@ -1,15 +1,14 @@
 use anyhow::{anyhow, Result};
+use bitcoin::hashes::Hash;
+use bitcoin::secp256k1::SecretKey;
 use bitcoin::{
     absolute::LockTime,
     consensus::encode::serialize_hex,
     key::{Secp256k1, TapTweak},
     sighash::{Prevouts, SighashCache},
     transaction::Version,
-    Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid,
-    Witness,
+    Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
 };
-use bitcoin::secp256k1::SecretKey;
-use bitcoin::hashes::Hash;
 
 use crate::coin::Coin;
 use crate::wallet::bech32::decode_pearl_address;
@@ -19,6 +18,9 @@ const ATOMS_PER_COIN: u64 = 100_000_000;
 
 fn coin_address_to_script(coin: Coin, address: &str) -> Result<ScriptBuf> {
     let (program, version) = decode_pearl_address(coin, address)?;
+    if version != 1 {
+        return Err(anyhow!("Unsupported witness version: {}", version));
+    }
 
     // Create Taproot script: OP_1 <32-byte-pubkey>
     let mut script = Vec::new();
@@ -62,7 +64,11 @@ pub fn to_atoms(amount: f64) -> u64 {
     let amount_str = format!("{:.8}", amount);
     let parts: Vec<&str> = amount_str.split('.').collect();
     let whole: u64 = parts[0].parse().unwrap_or(0);
-    let frac_str = if parts.len() > 1 { parts[1] } else { "00000000" };
+    let frac_str = if parts.len() > 1 {
+        parts[1]
+    } else {
+        "00000000"
+    };
     let frac: u64 = frac_str.parse().unwrap_or(0);
     whole * ATOMS_PER_COIN + frac
 }
@@ -85,36 +91,36 @@ pub fn select_utxos(utxos: &[Utxo], target_amount: u64, fee_rate: u64) -> Result
     const INPUT_SIZE: u64 = 58;
     const OUTPUT_SIZE: u64 = 43;
     const OVERHEAD: u64 = 10;
-    
+
     // Sort UTXOs by amount (largest first)
     let mut sorted_utxos: Vec<&Utxo> = utxos.iter().collect();
     sorted_utxos.sort_by(|a, b| b.amount.cmp(&a.amount));
-    
+
     let mut selected = Vec::new();
     let mut total = 0u64;
-    
+
     for utxo in sorted_utxos {
         selected.push(utxo.clone());
         total += utxo.amount;
-        
+
         // Recalculate fee with current number of inputs
         let num_inputs = selected.len() as u64;
         let num_outputs = 2; // target + change
         let estimated_size = OVERHEAD + (num_inputs * INPUT_SIZE) + (num_outputs * OUTPUT_SIZE);
         let estimated_fee = fee_rate * estimated_size;
-        
+
         if total >= target_amount + estimated_fee {
             let change = total - target_amount - estimated_fee;
             return Ok((selected, change));
         }
     }
-    
+
     // Calculate final fee for error message
     let num_inputs = selected.len() as u64;
     let num_outputs = 2;
     let estimated_size = OVERHEAD + (num_inputs * INPUT_SIZE) + (num_outputs * OUTPUT_SIZE);
     let estimated_fee = fee_rate * estimated_size;
-    
+
     Err(anyhow!(
         "Insufficient funds: need {} satoshis (including fee of {}), have {}",
         target_amount + estimated_fee,
@@ -150,18 +156,14 @@ pub fn build_and_sign_transaction(
     let (selected_utxos, change_amount) = select_utxos(&utxos, amount_satoshis, fee_rate)?;
 
     let total_input: u64 = selected_utxos.iter().map(|u| u.amount).sum();
-    let total_output = amount_satoshis + change_amount;
-    let fee = total_input - total_output;
-
     // Build inputs
     let inputs: Vec<TxIn> = selected_utxos
         .iter()
         .map(|utxo| -> Result<TxIn> {
-            let mut txid_bytes = hex::decode(&utxo.txid)
-                .map_err(|e| anyhow!("Invalid txid hex: {}", e))?;
+            let mut txid_bytes =
+                hex::decode(&utxo.txid).map_err(|e| anyhow!("Invalid txid hex: {}", e))?;
             txid_bytes.reverse(); // Blockbook returns display order, bitcoin crate needs internal order
-            let txid = Txid::from_slice(&txid_bytes)
-                .map_err(|e| anyhow!("Invalid txid: {}", e))?;
+            let txid = Txid::from_slice(&txid_bytes).map_err(|e| anyhow!("Invalid txid: {}", e))?;
             Ok(TxIn {
                 previous_output: OutPoint::new(txid, utxo.vout),
                 script_sig: ScriptBuf::new(),
@@ -186,6 +188,14 @@ pub fn build_and_sign_transaction(
             script_pubkey: change_script,
         });
     }
+
+    // Compute totals from the outputs that will actually be serialized. When
+    // sub-dust change is omitted it becomes additional miner fee and must not
+    // be reported as an output.
+    let total_output: u64 = outputs.iter().map(|output| output.value.to_sat()).sum();
+    let fee = total_input
+        .checked_sub(total_output)
+        .ok_or_else(|| anyhow!("Transaction outputs exceed inputs"))?;
 
     // Create unsigned transaction
     let mut tx = Transaction {
@@ -215,7 +225,11 @@ pub fn build_and_sign_transaction(
     for (idx, utxo) in selected_utxos.iter().enumerate() {
         let script = coin_address_to_script(coin, &utxo.address)?;
         if !script.is_p2tr() {
-            return Err(anyhow!("Unsupported address type for UTXO {}:{}", utxo.txid, utxo.vout));
+            return Err(anyhow!(
+                "Unsupported address type for UTXO {}:{}",
+                utxo.txid,
+                utxo.vout
+            ));
         }
 
         // Derive the key matching this UTXO's address. For WIF wallets the
@@ -278,9 +292,33 @@ mod tests {
     #[test]
     fn test_select_utxos() {
         let utxos = vec![
-            Utxo { txid: "a".into(), vout: 0, amount: 1000, address: "addr1".into(), confirmations: 1, derivation_index: Some(0), change: 0 },
-            Utxo { txid: "b".into(), vout: 0, amount: 2000, address: "addr2".into(), confirmations: 1, derivation_index: Some(0), change: 0 },
-            Utxo { txid: "c".into(), vout: 0, amount: 3000, address: "addr3".into(), confirmations: 1, derivation_index: Some(0), change: 0 },
+            Utxo {
+                txid: "a".into(),
+                vout: 0,
+                amount: 1000,
+                address: "addr1".into(),
+                confirmations: 1,
+                derivation_index: Some(0),
+                change: 0,
+            },
+            Utxo {
+                txid: "b".into(),
+                vout: 0,
+                amount: 2000,
+                address: "addr2".into(),
+                confirmations: 1,
+                derivation_index: Some(0),
+                change: 0,
+            },
+            Utxo {
+                txid: "c".into(),
+                vout: 0,
+                amount: 3000,
+                address: "addr3".into(),
+                confirmations: 1,
+                derivation_index: Some(0),
+                change: 0,
+            },
         ];
 
         let (selected, change) = select_utxos(&utxos, 2500, 10).unwrap();
@@ -297,15 +335,23 @@ mod tests {
     fn fee_rate_units_are_sats_per_vbyte() {
         // Single big UTXO so only 1 input is needed.
         let utxos = vec![Utxo {
-            txid: "a".into(), vout: 0, amount: 1_000_000,
-            address: "addr".into(), confirmations: 1, derivation_index: Some(0), change: 0,
+            txid: "a".into(),
+            vout: 0,
+            amount: 1_000_000,
+            address: "addr".into(),
+            confirmations: 1,
+            derivation_index: Some(0),
+            change: 0,
         }];
         let (selected, change) = select_utxos(&utxos, 500_000, 10).unwrap();
         assert_eq!(selected.len(), 1);
         let total_in: u64 = selected.iter().map(|u| u.amount).sum();
         let fee = total_in - 500_000 - change;
         // Expected: 10 sat/vB * (10 + 58 + 86) vB = 1540 sat.
-        assert_eq!(fee, 1540, "fee must be sats/vB * vbytes, not sats/KB-confused");
+        assert_eq!(
+            fee, 1540,
+            "fee must be sats/vB * vbytes, not sats/KB-confused"
+        );
         // And, sanity, far below the buggy 1.54e6.
         assert!(fee < 100_000);
     }
@@ -315,13 +361,44 @@ mod tests {
     #[test]
     fn fee_scales_linearly_with_rate() {
         let utxos = vec![Utxo {
-            txid: "a".into(), vout: 0, amount: 1_000_000,
-            address: "addr".into(), confirmations: 1, derivation_index: Some(0), change: 0,
+            txid: "a".into(),
+            vout: 0,
+            amount: 1_000_000,
+            address: "addr".into(),
+            confirmations: 1,
+            derivation_index: Some(0),
+            change: 0,
         }];
         let (_, change_at_1) = select_utxos(&utxos, 500_000, 1).unwrap();
         let (_, change_at_10) = select_utxos(&utxos, 500_000, 10).unwrap();
         let fee_at_1 = 1_000_000 - 500_000 - change_at_1;
         let fee_at_10 = 1_000_000 - 500_000 - change_at_10;
         assert_eq!(fee_at_10, fee_at_1 * 10);
+    }
+
+    #[test]
+    fn omitted_dust_change_is_reported_as_fee() {
+        let mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let address = crate::wallet::key::derive_address(mnemonic, Coin::Prl, 0).unwrap();
+        let utxos = vec![Utxo {
+            txid: "00".repeat(32),
+            vout: 0,
+            amount: 1_000_000,
+            address: address.clone(),
+            confirmations: 1,
+            derivation_index: Some(0),
+            change: 0,
+        }];
+
+        // The selector leaves 500 sats of dust change. Since that output is
+        // omitted, the serialized transaction pays it as additional fee.
+        let signed =
+            build_and_sign_transaction(Coin::Prl, mnemonic, &address, 997_960, utxos, &address, 10)
+                .unwrap();
+
+        assert_eq!(signed.outputs, 1);
+        assert_eq!(signed.total_output, 997_960);
+        assert_eq!(signed.fee, 2_040);
+        assert_eq!(signed.total_input - signed.total_output, signed.fee);
     }
 }

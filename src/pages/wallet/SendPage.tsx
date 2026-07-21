@@ -17,13 +17,13 @@ import { Trash2, CheckCircle2, Copy } from "lucide-react";
 import {
   feeEstimate,
   sendPreview,
-  send,
+  broadcast,
   addressValidate,
   balanceGet,
   utxosGet,
   type TransactionPreview,
   type FeeEstimateResponse,
-  type SendResponse,
+  type BroadcastResponse,
 } from "@/api/wallet";
 import { configLoad, configSave } from "@/api/system";
 import { useCoinStore } from "@/store/coin";
@@ -58,7 +58,7 @@ export function SendPage() {
 
   const [preview, setPreview] = useState<TransactionPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [sendResult, setSendResult] = useState<SendResponse | null>(null);
+  const [sendResult, setSendResult] = useState<BroadcastResponse | null>(null);
   const [saveAddrOpen, setSaveAddrOpen] = useState(false);
   const [addrLabel, setAddrLabel] = useState("");
   const [selectedSavedKey, setSelectedSavedKey] = useState("");
@@ -159,11 +159,11 @@ export function SendPage() {
   });
 
   const sendMut = useMutation({
-    mutationFn: send,
+    mutationFn: broadcast,
     onSuccess: (res) => {
       setSendResult(res);
-      const sentAmount = parseFloat(amount) || 0;
-      const sentAtoms = Math.round((sentAmount + res.fee) * 1e8);
+      if (!preview) return;
+      const sentAtoms = Math.round((preview.amount + preview.fee) * 1e8);
       addPending(res.txid, sentAtoms, activeCoin);
 
       // 全局同步按 txid 核对确认状态；确认且余额刷新成功后才释放 pending。
@@ -198,9 +198,9 @@ export function SendPage() {
 
   const handleConfirmSend = () => {
     if (!preview) return;
-    const amt = Number(amount);
-    const rate = feeRate ? Number(feeRate) : undefined;
-    sendMut.mutate({ toAddress, amount: amt, feeRate: rate });
+    // Broadcast exactly what the user reviewed. Rebuilding here could select
+    // different UTXOs or produce a different fee/output set.
+    sendMut.mutate({ txHex: preview.tx_hex });
   };
 
   const handleCloseAfterSend = () => {
@@ -435,12 +435,12 @@ export function SendPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">手续费</span>
-                  <span className="font-mono"><Amount atoms={Math.round(sendResult.fee * 1e8)} /></span>
+                  <span className="font-mono"><Amount atoms={Math.round(preview.fee * 1e8)} /></span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">输入 / 输出</span>
                   <span className="font-mono">
-                    {sendResult.inputs} / {sendResult.outputs}
+                    {preview.inputs} / {preview.outputs}
                   </span>
                 </div>
               </div>

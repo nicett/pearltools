@@ -7,10 +7,8 @@ use crate::state::WalletState;
 use crate::wallet::key::{
     derive_address, derive_change_address, private_key_to_address, wif_to_private_key,
 };
-use crate::wallet::signer::{
-    build_and_sign_transaction, from_atoms, to_atoms, Utxo,
-};
-use crate::wallet::storage::{load_wallets, Secret, WalletFile};
+use crate::wallet::signer::{build_and_sign_transaction, from_atoms, to_atoms, Utxo};
+use crate::wallet::storage::{load_wallets, reserve_change_index, Secret, WalletFile};
 
 /// 最低输出金额，低于此值节点拒绝广播（Taproot 输出标准 dust 阈值）
 const DUST_LIMIT_SATS: u64 = 546;
@@ -27,25 +25,38 @@ fn wallet_addresses(wallet: &WalletFile) -> Result<Vec<WalletAddress>, WalletErr
     let coin = wallet.coin;
     match &wallet.secret {
         Secret::Wif(wif) => {
-            let privkey = wif_to_private_key(wif)
-                .map_err(|e| anyhow::anyhow!("Invalid WIF: {}", e))?;
+            let privkey =
+                wif_to_private_key(wif).map_err(|e| anyhow::anyhow!("Invalid WIF: {}", e))?;
             let address = private_key_to_address(&privkey, coin)
                 .map_err(|e| anyhow::anyhow!("Failed to derive address: {}", e))?;
-            Ok(vec![WalletAddress { address, derivation_index: None, change: 0 }])
+            Ok(vec![WalletAddress {
+                address,
+                derivation_index: None,
+                change: 0,
+            }])
         }
         Secret::Mnemonic(mnemonic) => {
-            let mut all = Vec::with_capacity((wallet.address_count as usize) * 2);
+            let change_count = wallet.next_change_index.max(1);
+            let mut all = Vec::with_capacity((wallet.address_count + change_count) as usize);
             // 外部链（收款地址）
-            for i in 0..wallet.address_count {
+            for i in 0..change_count {
                 let address = derive_address(mnemonic, coin, i)
                     .map_err(|e| anyhow::anyhow!("Failed to derive address: {}", e))?;
-                all.push(WalletAddress { address, derivation_index: Some(i), change: 0 });
+                all.push(WalletAddress {
+                    address,
+                    derivation_index: Some(i),
+                    change: 0,
+                });
             }
             // 内部链（找零地址）— UTXO 收集时需要，余额查询要算上
             for i in 0..wallet.address_count {
                 let address = derive_change_address(mnemonic, coin, i)
                     .map_err(|e| anyhow::anyhow!("Failed to derive change address: {}", e))?;
-                all.push(WalletAddress { address, derivation_index: Some(i), change: 1 });
+                all.push(WalletAddress {
+                    address,
+                    derivation_index: Some(i),
+                    change: 1,
+                });
             }
             Ok(all)
         }
@@ -56,11 +67,17 @@ fn wallet_addresses(wallet: &WalletFile) -> Result<Vec<WalletAddress>, WalletErr
 /// this lives on the BIP-86 internal chain (`m/86'/c'/0'/1/0`), preserving the
 /// privacy property that external receive addresses are not reused for change.
 /// WIF wallets only have one key, so change has to come back to that address.
-fn change_address_for(wallet: &WalletFile, fallback: &str) -> Result<String, WalletError> {
+fn change_address_for(
+    wallet: &WalletFile,
+    fallback: &str,
+    change_index: u32,
+) -> Result<String, WalletError> {
     match &wallet.secret {
         Secret::Wif(_) => Ok(fallback.to_string()),
-        Secret::Mnemonic(mnemonic) => derive_change_address(mnemonic, wallet.coin, 0)
-            .map_err(|e| WalletError::Internal(anyhow::anyhow!("Failed to derive change address: {}", e))),
+        Secret::Mnemonic(mnemonic) => derive_change_address(mnemonic, wallet.coin, change_index)
+            .map_err(|e| {
+                WalletError::Internal(anyhow::anyhow!("Failed to derive change address: {}", e))
+            }),
     }
 }
 
@@ -83,8 +100,9 @@ async fn collect_wallet_utxos(
 
     let mut all = Vec::new();
     for a in &addresses {
-        let utxo_infos = source.get_utxos(&a.address).await
-            .map_err(|e| WalletError::Rpc(format!("Failed to get UTXOs for {}: {}", a.address, e)))?;
+        let utxo_infos = source.get_utxos(&a.address).await.map_err(|e| {
+            WalletError::Rpc(format!("Failed to get UTXOs for {}: {}", a.address, e))
+        })?;
         for u in utxo_infos {
             all.push(Utxo {
                 txid: u.txid,
@@ -296,7 +314,39 @@ pub async fn transaction_status_for_coin(
         .map_err(|error| WalletError::Rpc(format!("Failed to get transaction status: {error}")))?;
     let confirmations = parse_confirmations(&data)?;
 
-    Ok(TransactionStatusResponse { txid, confirmations })
+    Ok(TransactionStatusResponse {
+        txid,
+        confirmations,
+    })
+}
+
+fn deduplicate_and_paginate(
+    transactions: Vec<TransactionResponse>,
+    skip: usize,
+    count: usize,
+) -> Vec<TransactionResponse> {
+    let mut by_txid = std::collections::HashMap::new();
+    for transaction in transactions {
+        by_txid
+            .entry(transaction.txid.clone())
+            .and_modify(|existing: &mut TransactionResponse| {
+                if transaction.confirmations > existing.confirmations {
+                    existing.confirmations = transaction.confirmations;
+                }
+                if transaction.time > existing.time {
+                    existing.time = transaction.time;
+                }
+            })
+            .or_insert(transaction);
+    }
+    let mut transactions: Vec<_> = by_txid.into_values().collect();
+    transactions.sort_by(|left, right| {
+        right
+            .time
+            .cmp(&left.time)
+            .then_with(|| right.txid.cmp(&left.txid))
+    });
+    transactions.into_iter().skip(skip).take(count).collect()
 }
 
 /// 交易查询核心逻辑（与 coin/data_source 解耦，由调用方提供钱包和数据源）。
@@ -305,62 +355,55 @@ async fn fetch_transactions(
     source: &std::sync::Arc<DataSource>,
     query: &TransactionQuery,
 ) -> Result<TransactionListResponse, WalletError> {
-    let coin = wallet.coin;
-    let mut our_addresses: std::collections::HashSet<String> = std::collections::HashSet::new();
-    match &wallet.secret {
-        Secret::Wif(wif) => {
-            let privkey = wif_to_private_key(wif)
-                .map_err(|e| anyhow::anyhow!("Invalid WIF: {}", e))?;
-            let addr = private_key_to_address(&privkey, coin)
-                .map_err(|e| anyhow::anyhow!("Failed to derive address: {}", e))?;
-            our_addresses.insert(addr);
-        }
-        Secret::Mnemonic(mnemonic) => {
-            for i in 0..wallet.address_count {
-                let addr = derive_address(mnemonic, coin, i)
-                    .map_err(|e| anyhow::anyhow!("Failed to derive address: {}", e))?;
-                our_addresses.insert(addr);
-            }
-            if let Ok(change_addr) = derive_change_address(mnemonic, coin, 0) {
-                our_addresses.insert(change_addr);
-            }
-        }
-    }
-
     let count = query.count.unwrap_or(20);
+    if count == 0 || count > 100 {
+        return Err(WalletError::Rpc(
+            "Transaction count must be between 1 and 100".to_string(),
+        ));
+    }
     let skip = query.skip.unwrap_or(0);
-    let page = (skip / count) + 1;
-
-    let display_address = match &wallet.secret {
-        Secret::Wif(wif) => {
-            let privkey = wif_to_private_key(wif)
-                .map_err(|e| anyhow::anyhow!("Invalid WIF: {}", e))?;
-            private_key_to_address(&privkey, coin)
-                .map_err(|e| anyhow::anyhow!("Failed to derive address: {}", e))?
-        }
-        Secret::Mnemonic(mnemonic) => {
-            derive_address(mnemonic, coin, 0)
-                .map_err(|e| anyhow::anyhow!("Failed to derive address: {}", e))?
-        }
-    };
-
-    let url = format!(
-        "/api/v1/address/{}?details=txs&page={}&pageSize={}",
-        display_address, page, count
-    );
-    let data = source.get_json(&url).await
-        .map_err(|e| WalletError::Rpc(format!("Failed to get transactions: {}", e)))?;
-
+    if skip > 10_000 {
+        return Err(WalletError::Rpc(
+            "Transaction offset must not exceed 10000".to_string(),
+        ));
+    }
+    let page_size = skip.saturating_add(count).min(10_100);
+    let addresses = wallet_addresses(wallet)?;
+    let our_addresses: std::collections::HashSet<String> =
+        addresses.iter().map(|item| item.address.clone()).collect();
     let mut transactions = Vec::new();
-
-    if let Some(txs) = data.get("txs").and_then(|v| v.as_array()) {
+    for queried_address in addresses.iter().map(|item| &item.address) {
+        let url = format!(
+            "/api/v1/address/{}?details=txs&page=1&pageSize={}",
+            queried_address, page_size
+        );
+        let data = source
+            .get_json(&url)
+            .await
+            .map_err(|e| WalletError::Rpc(format!("Failed to get transactions: {}", e)))?;
+        let Some(txs) = data.get("txs").and_then(|value| value.as_array()) else {
+            continue;
+        };
         for tx in txs {
-            let txid = tx.get("txid").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let confirmations = tx.get("confirmations").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let txid = tx
+                .get("txid")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if txid.is_empty() {
+                continue;
+            }
+            let confirmations = tx
+                .get("confirmations")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
             let time = tx.get("time").and_then(|v| v.as_u64()).unwrap_or(0);
 
             let parse_value = |v: &serde_json::Value| -> f64 {
-                v.get("value").and_then(|v| v.as_str()).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0)
+                v.get("value")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0)
             };
 
             let mut sent_by_us = 0.0f64;
@@ -386,7 +429,11 @@ async fn fetch_transactions(
                     let val = parse_value(output);
                     total_out += val;
                     let mut is_ours = false;
-                    if let Some(addrs) = output.get("scriptPubKey").and_then(|v| v.get("addresses")).and_then(|v| v.as_array()) {
+                    if let Some(addrs) = output
+                        .get("scriptPubKey")
+                        .and_then(|v| v.get("addresses"))
+                        .and_then(|v| v.as_array())
+                    {
                         for addr in addrs {
                             if let Some(a) = addr.as_str() {
                                 if our_addresses.contains(a) {
@@ -416,11 +463,13 @@ async fn fetch_transactions(
                 fee,
                 confirmations,
                 time,
-                address: display_address.clone(),
+                address: queried_address.clone(),
                 category: category.to_string(),
             });
         }
     }
+
+    let transactions = deduplicate_and_paginate(transactions, skip as usize, count as usize);
 
     Ok(TransactionListResponse { transactions })
 }
@@ -443,12 +492,17 @@ pub async fn preview_send(
     if amount_sats < DUST_LIMIT_SATS {
         return Err(WalletError::Rpc(format!(
             "金额 {} atom 低于 dust 限制 {} atom，节点会拒绝该交易",
-            amount_sats,
-            DUST_LIMIT_SATS
+            amount_sats, DUST_LIMIT_SATS
         )));
     }
 
-    let change_address = change_address_for(wallet, &primary_address)?;
+    let change_index = if wallet.secret.is_wif() {
+        0
+    } else {
+        reserve_change_index(&wallet.id, None)
+            .map_err(|error| WalletError::Internal(anyhow::anyhow!(error)))?
+    };
+    let change_address = change_address_for(wallet, &primary_address, change_index)?;
 
     let signed = build_and_sign_transaction(
         wallet.coin,
@@ -474,10 +528,7 @@ pub async fn preview_send(
 }
 
 /// Build, sign and broadcast a transaction
-pub async fn send(
-    state: &WalletState,
-    req: SendRequest,
-) -> Result<SendResponse, WalletError> {
+pub async fn send(state: &WalletState, req: SendRequest) -> Result<SendResponse, WalletError> {
     let store = load_wallets(None)
         .map_err(|e| WalletError::NotFound(format!("Failed to load wallets: {}", e)))?;
     let wallet = crate::api::wallet::select_wallet_for_coin(state, &store)
@@ -493,12 +544,17 @@ pub async fn send(
     if amount_sats < DUST_LIMIT_SATS {
         return Err(WalletError::Rpc(format!(
             "金额 {} atom 低于 dust 限制 {} atom，节点会拒绝该交易",
-            amount_sats,
-            DUST_LIMIT_SATS
+            amount_sats, DUST_LIMIT_SATS
         )));
     }
 
-    let change_address = change_address_for(wallet, &primary_address)?;
+    let change_index = if wallet.secret.is_wif() {
+        0
+    } else {
+        reserve_change_index(&wallet.id, None)
+            .map_err(|error| WalletError::Internal(anyhow::anyhow!(error)))?
+    };
+    let change_address = change_address_for(wallet, &primary_address, change_index)?;
 
     let signed = build_and_sign_transaction(
         wallet.coin,
@@ -513,14 +569,18 @@ pub async fn send(
 
     let broadcast_result = {
         let source = state.data_source.lock().unwrap().clone();
-        source.broadcast(&signed.tx_hex).await
+        source
+            .broadcast(&signed.tx_hex)
+            .await
             .map_err(|e| WalletError::Rpc(format!("Broadcast failed: {}", e)))?
     };
 
     if !broadcast_result.success {
         return Err(WalletError::Rpc(format!(
             "Broadcast failed: {}",
-            broadcast_result.error.unwrap_or_else(|| "Unknown error".to_string())
+            broadcast_result
+                .error
+                .unwrap_or_else(|| "Unknown error".to_string())
         )));
     }
 
@@ -542,19 +602,21 @@ pub async fn broadcast(
 ) -> Result<BroadcastResponse, WalletError> {
     let source = state.data_source.lock().unwrap().clone();
 
-    let result = source.broadcast(&req.tx_hex).await
+    let result = source
+        .broadcast(&req.tx_hex)
+        .await
         .map_err(|e| WalletError::Rpc(format!("Broadcast failed: {}", e)))?;
 
     if result.success {
         Ok(BroadcastResponse { txid: result.txid })
     } else {
-        Err(WalletError::Rpc(result.error.unwrap_or_else(|| "Unknown error".to_string())))
+        Err(WalletError::Rpc(
+            result.error.unwrap_or_else(|| "Unknown error".to_string()),
+        ))
     }
 }
 
-pub async fn list_utxos(
-    state: &WalletState,
-) -> Result<UtxoListResponse, WalletError> {
+pub async fn list_utxos(state: &WalletState) -> Result<UtxoListResponse, WalletError> {
     let store = load_wallets(None)
         .map_err(|e| WalletError::NotFound(format!("Failed to load wallets: {}", e)))?;
     let wallet = crate::api::wallet::select_wallet_for_coin(state, &store)
@@ -563,24 +625,30 @@ pub async fn list_utxos(
     let source = state.data_source.lock().unwrap().clone();
     let (utxos, _primary) = collect_wallet_utxos(&source, wallet).await?;
 
-    let utxo_responses: Vec<UtxoResponse> = utxos.iter().map(|u| UtxoResponse {
-        txid: u.txid.clone(),
-        vout: u.vout,
-        amount: from_atoms(u.amount),
-        address: u.address.clone(),
-        confirmations: u.confirmations,
-    }).collect();
+    let utxo_responses: Vec<UtxoResponse> = utxos
+        .iter()
+        .map(|u| UtxoResponse {
+            txid: u.txid.clone(),
+            vout: u.vout,
+            amount: from_atoms(u.amount),
+            address: u.address.clone(),
+            confirmations: u.confirmations,
+        })
+        .collect();
 
     let total: f64 = utxo_responses.iter().map(|u| u.amount).sum();
 
-    Ok(UtxoListResponse { utxos: utxo_responses, total })
+    Ok(UtxoListResponse {
+        utxos: utxo_responses,
+        total,
+    })
 }
 
-pub async fn estimate_fee(
-    state: &WalletState,
-) -> Result<FeeEstimateResponse, WalletError> {
+pub async fn estimate_fee(state: &WalletState) -> Result<FeeEstimateResponse, WalletError> {
     let source = state.data_source.lock().unwrap().clone();
-    let fee = source.estimate_fee().await
+    let fee = source
+        .estimate_fee()
+        .await
         .map_err(|e| WalletError::Rpc(e.to_string()))?;
 
     Ok(FeeEstimateResponse {
@@ -607,7 +675,13 @@ pub async fn estimate_fee(
 
 #[cfg(test)]
 mod transaction_status_tests {
-    use super::{parse_confirmations, validate_txid};
+    use super::{
+        deduplicate_and_paginate, fetch_transactions, parse_confirmations, validate_txid,
+        TransactionQuery, TransactionResponse,
+    };
+    use crate::coin::Coin;
+    use crate::datasource::{BlockbookClient, DataSource};
+    use crate::wallet::storage::WalletFile;
     use serde_json::json;
 
     #[test]
@@ -631,5 +705,53 @@ mod transaction_status_tests {
     fn validates_transaction_ids_before_building_a_request_path() {
         assert!(validate_txid(&"a".repeat(64)).is_ok());
         assert!(validate_txid("../not-a-transaction").is_err());
+    }
+
+    #[test]
+    fn deduplicates_transactions_from_multiple_wallet_addresses() {
+        let make_transaction = |txid: &str, time, confirmations| TransactionResponse {
+            txid: txid.to_string(),
+            amount: 1.0,
+            fee: 0.0,
+            confirmations,
+            time,
+            address: "address".to_string(),
+            category: "receive".to_string(),
+        };
+        let merged = deduplicate_and_paginate(
+            vec![
+                make_transaction("same", 10, 1),
+                make_transaction("same", 20, 2),
+                make_transaction("other", 15, 1),
+            ],
+            0,
+            20,
+        );
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].txid, "same");
+        assert_eq!(merged[0].confirmations, 2);
+        assert_eq!(merged[0].time, 20);
+    }
+
+    #[tokio::test]
+    async fn zero_transaction_count_is_rejected_without_panicking() {
+        let wallet = WalletFile::from_mnemonic(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".into(),
+            Coin::Prl,
+            "wallet".into(),
+        );
+        let source = std::sync::Arc::new(DataSource::Blockbook(BlockbookClient::new(
+            "http://127.0.0.1:1",
+        )));
+        let result = fetch_transactions(
+            &wallet,
+            &source,
+            &TransactionQuery {
+                count: Some(0),
+                skip: None,
+            },
+        )
+        .await;
+        assert!(result.is_err());
     }
 }

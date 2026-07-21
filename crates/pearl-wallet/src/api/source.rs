@@ -27,19 +27,21 @@ pub struct SourceStatusResponse {
     pub synced: bool,
 }
 
-pub async fn get_source(
-    state: &WalletState,
-) -> Result<SourceResponse, WalletError> {
+pub async fn get_source(state: &WalletState) -> Result<SourceResponse, WalletError> {
     let source_type = state.source_type.lock().unwrap().clone();
     let source = state.data_source.lock().unwrap().clone();
 
-    let status = source.get_status().await.ok().map(|s| SourceStatusResponse {
-        source_type: format!("{:?}", s.source_type),
-        url: s.url,
-        connected: s.connected,
-        block_height: s.block_height,
-        synced: s.synced,
-    });
+    let status = source
+        .get_status()
+        .await
+        .ok()
+        .map(|s| SourceStatusResponse {
+            source_type: format!("{:?}", s.source_type),
+            url: s.url,
+            connected: s.connected,
+            block_height: s.block_height,
+            synced: s.synced,
+        });
 
     Ok(SourceResponse {
         current: format!("{:?}", source_type),
@@ -83,13 +85,11 @@ pub async fn switch_source(
         .flatten()
         .unwrap_or_default();
     let new_source: std::sync::Arc<DataSource> = match &new_type {
-        SourceType::Blockbook => std::sync::Arc::new(DataSource::Blockbook(
-            BlockbookClient::new(&mainnet_url),
-        )),
+        SourceType::Blockbook => {
+            std::sync::Arc::new(DataSource::Blockbook(BlockbookClient::new(&mainnet_url)))
+        }
         SourceType::Node => std::sync::Arc::new(DataSource::Node(NodeClient::new(
-            &node_url,
-            &node_user,
-            &node_pass,
+            &node_url, &node_user, &node_pass,
         ))),
     };
 
@@ -103,13 +103,17 @@ pub async fn switch_source(
     }
 
     let source = state.data_source.lock().unwrap().clone();
-    let status = source.get_status().await.ok().map(|s| SourceStatusResponse {
-        source_type: format!("{:?}", s.source_type),
-        url: s.url,
-        connected: s.connected,
-        block_height: s.block_height,
-        synced: s.synced,
-    });
+    let status = source
+        .get_status()
+        .await
+        .ok()
+        .map(|s| SourceStatusResponse {
+            source_type: format!("{:?}", s.source_type),
+            url: s.url,
+            connected: s.connected,
+            block_height: s.block_height,
+            synced: s.synced,
+        });
 
     Ok(SourceResponse {
         current: format!("{:?}", new_type),

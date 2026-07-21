@@ -5,11 +5,13 @@ import { invoke } from "@tauri-apps/api/core";
 export interface WalletInfoResponse {
   id: string;
   name: string;
+  kind: "mnemonic" | "wif";
   address_count: number;
   first_address: string;
   created_at: string;
   is_active: boolean;
   mnemonic: string | null;
+  discovery_complete: boolean;
 }
 
 export interface WalletListResponse {
@@ -141,16 +143,18 @@ export const walletList = (): Promise<WalletListResponse> =>
 
 export const walletCreate = (params: {
   name?: string;
-  passphrase?: string;
   coin?: "prl" | "mdl";
 }): Promise<WalletInfoResponse> => invoke("wallet_create", params);
 
 export const walletImport = (params: {
   mnemonic: string;
   name?: string;
-  passphrase?: string;
   coin?: "prl" | "mdl";
 }): Promise<WalletInfoResponse> => invoke("wallet_import", params);
+
+export const walletRescan = (params: {
+  walletId: string;
+}): Promise<WalletInfoResponse> => invoke("wallet_rescan", params);
 
 export const walletImportKey = (params: {
   privateKey: string;
