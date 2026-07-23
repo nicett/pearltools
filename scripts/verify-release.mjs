@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { extractReleaseNotes } from "./release-notes.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
@@ -33,7 +34,11 @@ for (const crate of ["pearl-exchange", "pearl-mining", "pearl-system", "pearl-wa
   expect(match?.[1] === version, `Cargo.lock ${crate} is ${match?.[1] ?? "missing"}, expected ${version}`);
 }
 
-expect(changelog.includes(`## v${version} (`), `CHANGELOG.md has no v${version} release section`);
+try {
+  extractReleaseNotes(changelog, `v${version}`);
+} catch (error) {
+  failures.push(error instanceof Error ? error.message : String(error));
+}
 expect(readme.includes(`version-${version}-blue`), `README.md badge is not ${version}`);
 expect(readmeZh.includes(`version-${version}-blue`), `README.zh-CN.md badge is not ${version}`);
 

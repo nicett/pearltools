@@ -49,6 +49,9 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: pnpm verify:release
 
+      - name: Test release notes extraction
+        run: pnpm test:release-notes
+
       - name: Install dependencies       # 前端依赖
         run: pnpm install --frozen-lockfile
 
@@ -174,6 +177,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # 读取当前 tag 对应的 CHANGELOG 段落，作为唯一发布说明来源
+      - uses: actions/checkout@v6
+
       # 把 4 个 release-* 桶下载合并到同一目录
       - name: Download all artifacts
         uses: actions/download-artifact@v7
@@ -229,26 +235,30 @@ jobs:
           echo "=== Final release assets ==="
           ls -la release/
 
-      # 先创建 Release（草稿），让 generate_release_notes 自动生成 changelog
+      - name: Extract release notes from CHANGELOG
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/extract-release-notes.mjs "${TAG}" release-notes.md
+
+      # 先创建 Release（草稿），发布说明严格使用当前 tag 的 CHANGELOG 段落
       # 此时 release/ 目录只有安装包（无 latest.json），避免后续冲突
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}  # 当前 tag（如 v0.3.0）
           name: PearlTools ${{ github.ref_name }}  # 标题显示为 "PearlTools v0.3.0"
-          draft: true                  # 草稿状态：需手动点 "Publish" 才公开
-          generate_release_notes: true  # 自动生成上 tag → 本 tag 间的 commit changelog
+          draft: true                  # latest.json 成功上传后由最后一步自动发布
+          body_path: release-notes.md   # 与 latest.json 共用同一份 CHANGELOG 内容
           files: release/*    # 仅重命名后的安装包产物
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # 生成 Tauri updater 所需的 latest.json manifest
-      # 读取各平台 .sig 签名文件 + Release body（已由 generate_release_notes 生成）
+      # 读取各平台 .sig 签名文件 + 已提取的 CHANGELOG 当前版本内容
       - name: Generate updater manifest
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           VER="${TAG#v}"
@@ -268,8 +278,8 @@ jobs:
             fi
           done
 
-          # 获取 Release body（已由 generate_release_notes 自动生成）
-          NOTES=$(gh release view "${TAG}" --repo "${REPO}" --json body -q .body)
+          # Release body 与更新器说明来自同一个文件，避免二次读取产生差异
+          NOTES=$(cat release-notes.md)
 
           # 用 jq 生成 JSON（自动处理字符串转义，避免手写 heredoc 出错）
           jq -n \
@@ -295,6 +305,7 @@ jobs:
 
           jq -e '
             .version != "" and
+            .notes != "" and
             (.platforms | length == 3) and
             ([.platforms[].signature | length > 0] | all) and
             ([.platforms[].url | startswith("https://")] | all)
