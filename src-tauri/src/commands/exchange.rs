@@ -14,8 +14,8 @@ use pearl_exchange::error::ExchangeError;
 use pearl_exchange::mappers;
 use pearl_exchange::state::ExchangeState;
 use pearl_exchange::types::{
-    Balance, Beneficiary, CreateOrderParams, CreateWithdrawParams, Deposit, Market, Order,
-    OrderBookDepth, Ticker, Withdraw,
+    Balance, Beneficiary, CreateOrderParams, CreateWithdrawParams, Currency, Deposit, Market,
+    Order, OrderBookDepth, Ticker, Withdraw,
 };
 use pearl_exchange::ws::{WsConnection, WsMessage};
 use pearl_system::config::AppConfig;
@@ -108,6 +108,16 @@ pub async fn exchange_market(
     let client = lock_client(&state).await;
     let raw = client.get_market(&market).await?;
     Ok(mappers::map_market(&raw))
+}
+
+#[tauri::command]
+pub async fn exchange_currency(
+    state: State<'_, ExchangeState>,
+    currency: String,
+) -> Result<Currency, ExchangeError> {
+    let client = lock_client(&state).await;
+    let raw = client.get_currency(&currency).await?;
+    Ok(mappers::map_currency(&raw))
 }
 
 // --- 私有接口：账户 ---
@@ -334,7 +344,7 @@ pub async fn exchange_withdraws_list(
 ) -> Result<Vec<Withdraw>, ExchangeError> {
     let client = lock_client(&state).await;
     let raw = client
-        .list_withdraws(currency.as_deref(), status.as_deref(), limit)
+        .list_withdraws(currency.as_deref(), status.as_deref(), limit, None)
         .await?;
     let arr = raw.as_array().cloned().unwrap_or_default();
     Ok(arr.iter().map(mappers::map_withdraw).collect())

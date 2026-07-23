@@ -39,6 +39,7 @@ pub struct WalletInfoResponse {
     pub id: String,
     pub name: String,
     pub kind: String,
+    pub coin: Coin,
     pub address_count: u32,
     pub first_address: String,
     pub created_at: String,
@@ -219,6 +220,7 @@ pub async fn list_wallets(state: &WalletState) -> Result<WalletListResponse, Wal
                 id: w.id.clone(),
                 name: w.name.clone(),
                 kind: wallet_kind(w).to_string(),
+                coin: w.coin,
                 address_count: w.address_count,
                 first_address,
                 created_at: w.created_at.clone(),
@@ -241,6 +243,33 @@ pub async fn list_wallets(state: &WalletState) -> Result<WalletListResponse, Wal
     Ok(WalletListResponse {
         wallets,
         active_wallet_id: active_id,
+    })
+}
+
+/// Lists every wallet without depending on the front-end's active coin. This
+/// is used by automation rule configuration, which must not switch the UI.
+pub async fn list_all_wallets() -> Result<WalletListResponse, WalletError> {
+    let store = load_wallets(None)
+        .map_err(|e| WalletError::NotFound(format!("Failed to load wallets: {e}")))?;
+    let wallets = store
+        .wallets
+        .iter()
+        .map(|wallet| WalletInfoResponse {
+            id: wallet.id.clone(),
+            name: wallet.name.clone(),
+            kind: wallet_kind(wallet).to_string(),
+            coin: wallet.coin,
+            address_count: wallet.address_count,
+            first_address: get_wallet_address(wallet),
+            created_at: wallet.created_at.clone(),
+            is_active: store.active_wallet_id.as_ref() == Some(&wallet.id),
+            mnemonic: None,
+            discovery_complete: wallet.discovery_complete,
+        })
+        .collect();
+    Ok(WalletListResponse {
+        wallets,
+        active_wallet_id: store.active_wallet_id,
     })
 }
 
@@ -285,6 +314,7 @@ pub async fn create_wallet(
         id: wallet_id.clone(),
         name: wallet_name,
         kind: "mnemonic".to_string(),
+        coin: req.coin,
         address_count: 1,
         first_address,
         created_at: wallet_created_at,
@@ -345,6 +375,7 @@ pub async fn import_wallet(
         id: wallet_id.clone(),
         name: wallet_name,
         kind: "mnemonic".to_string(),
+        coin: req.coin,
         address_count,
         first_address,
         created_at: wallet_created_at,
@@ -390,6 +421,7 @@ pub async fn rescan_wallet(
         id: wallet.id.clone(),
         name: wallet.name.clone(),
         kind: wallet_kind(wallet).to_string(),
+        coin: wallet.coin,
         address_count: wallet.address_count,
         first_address: get_wallet_address(wallet),
         created_at: wallet.created_at.clone(),
@@ -450,6 +482,7 @@ pub async fn import_private_key(
         id: wallet_id.clone(),
         name: wallet_name,
         kind: "wif".to_string(),
+        coin: req.coin,
         address_count: 1,
         first_address,
         created_at: wallet_created_at,
@@ -498,6 +531,7 @@ pub async fn switch_wallet(
         id: req.wallet_id,
         name: wallet.name,
         kind,
+        coin: wallet.coin,
         address_count: wallet.address_count,
         first_address,
         created_at: wallet.created_at,
@@ -559,6 +593,7 @@ pub async fn wallet_info(state: &WalletState) -> Result<WalletInfoResponse, Wall
         id: wallet.id.clone(),
         name: wallet.name.clone(),
         kind: wallet_kind(wallet).to_string(),
+        coin: wallet.coin,
         address_count: wallet.address_count,
         first_address,
         created_at: wallet.created_at.clone(),

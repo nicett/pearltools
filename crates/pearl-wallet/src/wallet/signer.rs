@@ -85,13 +85,6 @@ pub fn select_utxos(utxos: &[Utxo], target_amount: u64, fee_rate: u64) -> Result
     }
 
     // Fee rate is sats/vbyte. Sizes below are in vbytes (Taproot).
-    // Taproot input: ~57.5 vbytes (signature + witness)
-    // Taproot output: ~43 vbytes
-    // Transaction overhead: ~10 vbytes
-    const INPUT_SIZE: u64 = 58;
-    const OUTPUT_SIZE: u64 = 43;
-    const OVERHEAD: u64 = 10;
-
     // Sort UTXOs by amount (largest first)
     let mut sorted_utxos: Vec<&Utxo> = utxos.iter().collect();
     sorted_utxos.sort_by(|a, b| b.amount.cmp(&a.amount));
@@ -106,8 +99,8 @@ pub fn select_utxos(utxos: &[Utxo], target_amount: u64, fee_rate: u64) -> Result
         // Recalculate fee with current number of inputs
         let num_inputs = selected.len() as u64;
         let num_outputs = 2; // target + change
-        let estimated_size = OVERHEAD + (num_inputs * INPUT_SIZE) + (num_outputs * OUTPUT_SIZE);
-        let estimated_fee = fee_rate * estimated_size;
+        let estimated_fee = estimate_transaction_fee(num_inputs, num_outputs, fee_rate)
+            .ok_or_else(|| anyhow!("Transaction fee estimate overflow"))?;
 
         if total >= target_amount + estimated_fee {
             let change = total - target_amount - estimated_fee;
@@ -118,8 +111,8 @@ pub fn select_utxos(utxos: &[Utxo], target_amount: u64, fee_rate: u64) -> Result
     // Calculate final fee for error message
     let num_inputs = selected.len() as u64;
     let num_outputs = 2;
-    let estimated_size = OVERHEAD + (num_inputs * INPUT_SIZE) + (num_outputs * OUTPUT_SIZE);
-    let estimated_fee = fee_rate * estimated_size;
+    let estimated_fee = estimate_transaction_fee(num_inputs, num_outputs, fee_rate)
+        .ok_or_else(|| anyhow!("Transaction fee estimate overflow"))?;
 
     Err(anyhow!(
         "Insufficient funds: need {} satoshis (including fee of {}), have {}",
@@ -127,6 +120,19 @@ pub fn select_utxos(utxos: &[Utxo], target_amount: u64, fee_rate: u64) -> Result
         estimated_fee,
         total
     ))
+}
+
+/// Conservative Taproot transaction fee estimate in atoms. Automation uses
+/// this to reserve the miner fee before applying its per-execution cap.
+pub fn estimate_transaction_fee(input_count: u64, output_count: u64, fee_rate: u64) -> Option<u64> {
+    const INPUT_SIZE: u64 = 58;
+    const OUTPUT_SIZE: u64 = 43;
+    const OVERHEAD: u64 = 10;
+    let size = input_count
+        .checked_mul(INPUT_SIZE)?
+        .checked_add(output_count.checked_mul(OUTPUT_SIZE)?)?
+        .checked_add(OVERHEAD)?;
+    fee_rate.checked_mul(size)
 }
 
 fn get_private_key(mnemonic: &str, coin: Coin, change: u32, index: u32) -> Result<SecretKey> {
@@ -400,5 +406,11 @@ mod tests {
         assert_eq!(signed.total_output, 997_960);
         assert_eq!(signed.fee, 2_040);
         assert_eq!(signed.total_input - signed.total_output, signed.fee);
+    }
+
+    #[test]
+    fn fee_estimation_rejects_integer_overflow() {
+        assert!(estimate_transaction_fee(u64::MAX, 2, 1).is_none());
+        assert!(estimate_transaction_fee(1, 2, u64::MAX).is_none());
     }
 }

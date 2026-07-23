@@ -168,6 +168,18 @@ impl SafeTradeClient {
         .await
     }
 
+    /// 拉取指定币种的提现精度、手续费和最小金额等元数据。
+    pub async fn get_currency(&self, currency_id: &str) -> Result<Value, ExchangeError> {
+        self.request(
+            Method::GET,
+            &format!("/trade/public/currencies/{currency_id}"),
+            false,
+            None,
+            None,
+        )
+        .await
+    }
+
     /// 拉取指定市场行情。
     pub async fn get_ticker(&self, market_id: &str) -> Result<Value, ExchangeError> {
         self.request(
@@ -438,6 +450,7 @@ impl SafeTradeClient {
         currency: Option<&str>,
         status: Option<&str>,
         limit: Option<u32>,
+        page: Option<u32>,
     ) -> Result<Value, ExchangeError> {
         let mut params: Vec<(&str, String)> = Vec::new();
         if let Some(c) = currency {
@@ -448,6 +461,9 @@ impl SafeTradeClient {
         }
         if let Some(l) = limit {
             params.push(("limit", l.to_string()));
+        }
+        if let Some(p) = page {
+            params.push(("page", p.to_string()));
         }
         let params_ref: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
         self.request(

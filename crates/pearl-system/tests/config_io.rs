@@ -1,5 +1,4 @@
 use pearl_system::config::AppConfig;
-#[cfg(unix)]
 use std::fs;
 use tempfile::tempdir;
 
@@ -44,4 +43,20 @@ fn load_from_missing_file_returns_default() {
     let path = tmp.path().join("nonexistent.toml");
     let cfg = AppConfig::load_from(&path).unwrap();
     assert_eq!(cfg, AppConfig::default_config());
+}
+
+#[test]
+fn corrupt_primary_recovers_the_previous_atomic_backup() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("config.toml");
+    let mut first = AppConfig::default_config();
+    first.exchange.safetrade.default_market = "prlusdt".into();
+    AppConfig::save_to(&first, &path).unwrap();
+
+    let mut second = first.clone();
+    second.exchange.safetrade.default_market = "mdlusdt".into();
+    AppConfig::save_to(&second, &path).unwrap();
+    fs::write(&path, "incomplete = [").unwrap();
+
+    assert_eq!(AppConfig::load_from(&path).unwrap(), first);
 }

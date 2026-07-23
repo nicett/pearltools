@@ -15,6 +15,11 @@ pub async fn wallet_list(
 }
 
 #[tauri::command]
+pub async fn wallet_list_all() -> Result<api::wallet::WalletListResponse, WalletError> {
+    api::wallet::list_all_wallets().await
+}
+
+#[tauri::command]
 pub async fn wallet_create(
     state: State<'_, WalletState>,
     name: Option<String>,

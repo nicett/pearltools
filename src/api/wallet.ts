@@ -6,6 +6,7 @@ export interface WalletInfoResponse {
   id: string;
   name: string;
   kind: "mnemonic" | "wif";
+  coin: "prl" | "mdl";
   address_count: number;
   first_address: string;
   created_at: string;
@@ -140,6 +141,9 @@ export interface ExportWalletResponse {
 
 export const walletList = (): Promise<WalletListResponse> =>
   invoke("wallet_list");
+
+export const walletListAll = (): Promise<WalletListResponse> =>
+  invoke("wallet_list_all");
 
 export const walletCreate = (params: {
   name?: string;

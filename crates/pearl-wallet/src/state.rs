@@ -14,6 +14,9 @@ pub struct WalletState {
     pub data_source: Mutex<std::sync::Arc<DataSource>>,
     pub source_type: Mutex<SourceType>,
     pub active_coin: Mutex<Coin>,
+    /// Serializes transaction construction and broadcast so manual sends and
+    /// automation cannot select the same UTXOs concurrently.
+    pub transaction_lock: tokio::sync::Mutex<()>,
 }
 
 impl WalletState {
@@ -45,6 +48,7 @@ impl WalletState {
             data_source: Mutex::new(data_source),
             source_type: Mutex::new(source_type),
             active_coin: Mutex::new(Coin::Prl),
+            transaction_lock: tokio::sync::Mutex::new(()),
         }
     }
 

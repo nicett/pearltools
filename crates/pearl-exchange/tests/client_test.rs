@@ -20,6 +20,24 @@ async fn get_ticker_public() {
 }
 
 #[tokio::test]
+async fn get_currency_uses_public_currency_endpoint() {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/trade/public/currencies/prl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "prl",
+            "precision": 8,
+            "withdraw_fee": "0.1"
+        })))
+        .mount(&server)
+        .await;
+
+    let client = SafeTradeClient::new(None, None, &server.uri());
+    let currency = client.get_currency("prl").await.unwrap();
+    assert_eq!(currency["precision"], 8);
+}
+
+#[tokio::test]
 async fn private_endpoint_sends_auth_headers() {
     let server = MockServer::start().await;
     Mock::given(matchers::method("GET"))
@@ -95,6 +113,26 @@ async fn get_deposit_uses_txid_path() {
     let client = SafeTradeClient::new(Some("testkey"), Some("testsecret"), &server.uri());
     let deposit = client.get_deposit("deposit-txid").await.unwrap();
     assert_eq!(deposit["status"], "completed");
+}
+
+#[tokio::test]
+async fn list_withdraws_sends_currency_limit_and_page_filters() {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/trade/account/withdraws"))
+        .and(matchers::query_param("currency", "usdt"))
+        .and(matchers::query_param("limit", "100"))
+        .and(matchers::query_param("page", "3"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+
+    let client = SafeTradeClient::new(Some("testkey"), Some("testsecret"), &server.uri());
+    let withdrawals = client
+        .list_withdraws(Some("usdt"), None, Some(100), Some(3))
+        .await
+        .unwrap();
+    assert!(withdrawals.as_array().unwrap().is_empty());
 }
 
 #[tokio::test]

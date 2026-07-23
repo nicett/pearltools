@@ -7,12 +7,10 @@ use serde_json::Value;
 fn value_to_decimal(v: &Value) -> Option<Decimal> {
     if let Some(s) = v.as_str() {
         Decimal::try_from(s).ok()
-    } else if let Some(f) = v.as_f64() {
-        Decimal::try_from(f).ok()
-    } else if let Some(i) = v.as_i64() {
-        Some(Decimal::from(i))
+    } else if v.is_number() {
+        Decimal::try_from(v.to_string().as_str()).ok()
     } else {
-        v.as_u64().map(Decimal::from)
+        None
     }
 }
 
@@ -27,7 +25,40 @@ fn map_levels(arr: &[Value]) -> Vec<OrderBookLevel> {
 }
 
 pub fn map_market(raw: &Value) -> Market {
-    serde_json::from_value(raw.clone()).unwrap_or_default()
+    let target = raw.get("market").unwrap_or(raw);
+    serde_json::from_value(target.clone()).unwrap_or_default()
+}
+
+pub fn map_currency(raw: &Value) -> Currency {
+    let target = raw.get("currency").unwrap_or(raw);
+    let text = |key: &str| {
+        target
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let precision = target
+        .get("precision")
+        .and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+        })
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(u32::MAX);
+    let withdrawal_enabled = target.get("withdrawal_enabled").and_then(|value| {
+        value
+            .as_bool()
+            .or_else(|| value.as_str().and_then(|text| text.parse::<bool>().ok()))
+    });
+    Currency {
+        id: text("id"),
+        precision,
+        withdraw_fee: target.get("withdraw_fee").and_then(value_to_decimal),
+        min_withdraw_amount: target.get("min_withdraw_amount").and_then(value_to_decimal),
+        withdrawal_enabled,
+    }
 }
 
 pub fn map_ticker(raw: &Value) -> Ticker {

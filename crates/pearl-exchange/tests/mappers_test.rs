@@ -73,6 +73,49 @@ fn map_market_includes_all_order_precisions() {
 }
 
 #[test]
+fn map_market_accepts_wrapped_payload() {
+    let raw = json!({
+        "market": {
+            "id": "mdlusdt",
+            "base_unit": "mdl",
+            "quote_unit": "usdt",
+            "amount_precision": 3,
+            "price_precision": 6,
+            "min_amount": "1"
+        }
+    });
+    let market = mappers::map_market(&raw);
+    assert_eq!(market.id, "mdlusdt");
+    assert_eq!(market.amount_precision, 3);
+}
+
+#[test]
+fn map_currency_accepts_string_precision_and_withdraw_constraints() {
+    let raw = json!({
+        "id": "prl",
+        "precision": "8",
+        "withdraw_fee": "0.25",
+        "min_withdraw_amount": "1.5",
+        "withdrawal_enabled": "true"
+    });
+    let currency = mappers::map_currency(&raw);
+    assert_eq!(currency.id, "prl");
+    assert_eq!(currency.precision, 8);
+    assert_eq!(currency.withdraw_fee.unwrap().to_string(), "0.25");
+    assert_eq!(currency.min_withdraw_amount.unwrap().to_string(), "1.5");
+    assert_eq!(currency.withdrawal_enabled, Some(true));
+}
+
+#[test]
+fn map_currency_does_not_wrap_oversized_precision() {
+    let currency = mappers::map_currency(&json!({
+        "id": "prl",
+        "precision": 4294967296u64
+    }));
+    assert_eq!(currency.precision, u32::MAX);
+}
+
+#[test]
 fn map_balance_from_raw() {
     let raw = json!({"currency": "prl", "balance": "100.5", "locked": "10.0"});
     let bal = mappers::map_balance(&raw);
@@ -116,4 +159,24 @@ fn map_order_from_raw() {
     assert_eq!(order.id, 12345);
     assert_eq!(order.side, "sell");
     assert_eq!(order.state, "wait");
+}
+
+#[test]
+fn map_withdraw_distinguishes_missing_fee_from_zero_fee() {
+    let without_fee = mappers::map_withdraw(&json!({
+        "id": 1,
+        "currency_id": "usdt",
+        "amount": "10",
+        "status": "succeed"
+    }));
+    assert!(without_fee.fee.is_none());
+
+    let zero_fee = mappers::map_withdraw(&json!({
+        "id": 2,
+        "currency_id": "usdt",
+        "amount": "10",
+        "fee": "0",
+        "status": "succeed"
+    }));
+    assert_eq!(zero_fee.fee.unwrap().to_string(), "0");
 }

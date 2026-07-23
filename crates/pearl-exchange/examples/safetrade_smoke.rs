@@ -126,7 +126,7 @@ async fn main() {
     }
 
     println!("\n=== 8. 私有接口: list_withdraws(limit=5) ===");
-    match client.list_withdraws(None, None, Some(5)).await {
+    match client.list_withdraws(None, None, Some(5), None).await {
         Ok(v) => {
             let arr = v.as_array();
             println!("withdraws count: {}", arr.map(|a| a.len()).unwrap_or(0));

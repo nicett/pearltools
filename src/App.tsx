@@ -1,18 +1,44 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { Dashboard } from "@/pages/Dashboard";
-import { WalletPage } from "@/pages/wallet/WalletPage";
-import { SendPage } from "@/pages/wallet/SendPage";
-import { HistoryPage } from "@/pages/wallet/HistoryPage";
-import { ExchangePage } from "@/pages/exchange/ExchangePage";
-import { MiningPage } from "@/pages/mining/MiningPage";
-import { SettingsPage } from "@/pages/settings/SettingsPage";
-import { SetupWizard } from "@/pages/setup/SetupWizard";
 import { configLoad } from "@/api/system";
 import { exchangeWsStart } from "@/api/exchange";
 import { UpdateCheckerProvider } from "@/hooks/useUpdateChecker";
+
+const Dashboard = lazy(() =>
+  import("@/pages/Dashboard").then((module) => ({ default: module.Dashboard })),
+);
+const WalletPage = lazy(() =>
+  import("@/pages/wallet/WalletPage").then((module) => ({ default: module.WalletPage })),
+);
+const SendPage = lazy(() =>
+  import("@/pages/wallet/SendPage").then((module) => ({ default: module.SendPage })),
+);
+const HistoryPage = lazy(() =>
+  import("@/pages/wallet/HistoryPage").then((module) => ({ default: module.HistoryPage })),
+);
+const ExchangePage = lazy(() =>
+  import("@/pages/exchange/ExchangePage").then((module) => ({ default: module.ExchangePage })),
+);
+const MiningPage = lazy(() =>
+  import("@/pages/mining/MiningPage").then((module) => ({ default: module.MiningPage })),
+);
+const SettingsPage = lazy(() =>
+  import("@/pages/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })),
+);
+const AutomationPage = lazy(() =>
+  import("@/pages/automation/AutomationPage").then((module) => ({
+    default: module.AutomationPage,
+  })),
+);
+const SetupWizard = lazy(() =>
+  import("@/pages/setup/SetupWizard").then((module) => ({ default: module.SetupWizard })),
+);
+
+function PageFallback() {
+  return <div className="p-4 text-xs text-muted">页面加载中…</div>;
+}
 
 function AppInner() {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
@@ -32,7 +58,9 @@ function AppInner() {
   if (needsSetup)
     return (
       <BrowserRouter>
-        <SetupWizard />
+        <Suspense fallback={<PageFallback />}>
+          <SetupWizard />
+        </Suspense>
       </BrowserRouter>
     );
 
@@ -40,33 +68,36 @@ function AppInner() {
     <ErrorBoundary>
       <BrowserRouter>
         <Layout>
-          <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/wallet" element={<WalletPage />} />
-            <Route path="/wallet/send" element={<SendPage />} />
-            <Route path="/wallet/history" element={<HistoryPage />} />
-            <Route path="/exchange" element={<ExchangePage />} />
-            <Route
-              path="/exchange/trade"
-              element={<Navigate to="/exchange?tab=order" replace />}
-            />
-            <Route
-              path="/exchange/withdraw"
-              element={<Navigate to="/exchange?tab=withdraw" replace />}
-            />
-            <Route path="/mining" element={<MiningPage />} />
-            <Route
-              path="/mining/shares"
-              element={<Navigate to="/mining?tab=shares" replace />}
-            />
-            <Route
-              path="/mining/ledger"
-              element={<Navigate to="/mining?tab=ledger" replace />}
-            />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/setup" element={<SetupWizard />} />
-          </Routes>
+          <Suspense fallback={<PageFallback />}>
+            <Routes>
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/wallet" element={<WalletPage />} />
+              <Route path="/wallet/send" element={<SendPage />} />
+              <Route path="/wallet/history" element={<HistoryPage />} />
+              <Route path="/exchange" element={<ExchangePage />} />
+              <Route
+                path="/exchange/trade"
+                element={<Navigate to="/exchange?tab=order" replace />}
+              />
+              <Route
+                path="/exchange/withdraw"
+                element={<Navigate to="/exchange?tab=withdraw" replace />}
+              />
+              <Route path="/mining" element={<MiningPage />} />
+              <Route path="/automation" element={<AutomationPage />} />
+              <Route
+                path="/mining/shares"
+                element={<Navigate to="/mining?tab=shares" replace />}
+              />
+              <Route
+                path="/mining/ledger"
+                element={<Navigate to="/mining?tab=ledger" replace />}
+              />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/setup" element={<SetupWizard />} />
+            </Routes>
+          </Suspense>
         </Layout>
       </BrowserRouter>
     </ErrorBoundary>

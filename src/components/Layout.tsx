@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { NavLink } from "react-router-dom";
-import { Wallet, ArrowLeftRight, Pickaxe, LayoutDashboard, Settings } from "lucide-react";
+import { Wallet, ArrowLeftRight, Pickaxe, LayoutDashboard, Settings, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { CoinSwitcher } from "@/components/CoinSwitcher";
@@ -12,6 +12,7 @@ const navItems = [
   { to: "/wallet", label: "钱包", icon: Wallet },
   { to: "/exchange", label: "交易所", icon: ArrowLeftRight },
   { to: "/mining", label: "矿池", icon: Pickaxe },
+  { to: "/automation", label: "自动化", icon: Workflow },
   { to: "/settings", label: "设置", icon: Settings },
 ];
 

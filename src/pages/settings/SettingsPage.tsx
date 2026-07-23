@@ -7,15 +7,17 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfig } from "@/hooks/useConfig";
-import { configSave, configPath, secretSet, secretGet, type AppConfig } from "@/api/system";
+import { configSave, configPath, secretGet, settingsApply, type AppConfig } from "@/api/system";
 import { toast } from "sonner";
 import { useUpdateChecker } from "@/hooks/useUpdateChecker";
+import { errMsg } from "@/lib/utils";
 
 export function SettingsPage() {
-  const { config, loading, load, save } = useConfig();
+  const { config, load } = useConfig();
   const [draft, setDraft] = useState<AppConfig | null>(null);
   const [safetradeApiKey, setSafetradeApiKey] = useState("");
   const [safetradeApiSecret, setSafetradeApiSecret] = useState("");
+  const [saving, setSaving] = useState(false);
   const [ver, setVer] = useState("");
   const [cfgDir, setCfgDir] = useState("");
   const {
@@ -53,14 +55,20 @@ export function SettingsPage() {
   const update = (fn: (d: AppConfig) => AppConfig) => setDraft(fn(draft));
 
   const handleSave = async () => {
-    const ok = await save(draft);
-    if (!ok) {
-      toast.error("保存失败");
-      return;
+    setSaving(true);
+    try {
+      const saved = await settingsApply({
+        config: draft,
+        safetradeApiKey: safetradeApiKey || undefined,
+        safetradeApiSecret: safetradeApiSecret || undefined,
+      });
+      setDraft(saved);
+      toast.success("设置已保存并已应用");
+    } catch (error) {
+      toast.error(`保存失败：${errMsg(error)}`);
+    } finally {
+      setSaving(false);
     }
-    if (safetradeApiKey) await secretSet("safetrade_api_key", safetradeApiKey);
-    if (safetradeApiSecret) await secretSet("safetrade_api_secret", safetradeApiSecret);
-    toast.success("设置已保存");
   };
 
   const resetSetup = async () => {
@@ -102,8 +110,8 @@ export function SettingsPage() {
             </Button>
           )}
           <span className="text-border">│</span>
-          <Button size="sm" onClick={handleSave} disabled={loading}>
-            {loading ? "保存中…" : "保存设置"}
+          <Button size="sm" onClick={handleSave} disabled={saving}>
+            {saving ? "保存中…" : "保存设置"}
           </Button>
         </div>
       </div>

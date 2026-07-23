@@ -77,6 +77,9 @@ pub struct Order {
     pub state: String,
     #[serde(default)]
     pub price: Option<Decimal>,
+    /// Exchange-reported average fill price for completed market orders.
+    #[serde(default)]
+    pub avg_price: Option<Decimal>,
     #[serde(default)]
     pub origin_amount: Decimal,
     #[serde(default)]
@@ -99,6 +102,19 @@ pub struct Beneficiary {
     pub label: Option<String>,
     #[serde(default)]
     pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Currency {
+    pub id: String,
+    #[serde(default)]
+    pub precision: u32,
+    #[serde(default)]
+    pub withdraw_fee: Option<Decimal>,
+    #[serde(default)]
+    pub min_withdraw_amount: Option<Decimal>,
+    #[serde(default)]
+    pub withdrawal_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -132,7 +148,7 @@ pub struct Withdraw {
     #[serde(default)]
     pub amount: Decimal,
     #[serde(default)]
-    pub fee: Decimal,
+    pub fee: Option<Decimal>,
     #[serde(default)]
     pub txid: Option<String>,
     pub status: String,
