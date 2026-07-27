@@ -110,7 +110,11 @@ pub struct Currency {
     #[serde(default)]
     pub precision: u32,
     #[serde(default)]
+    pub blockchain_key: Option<String>,
+    #[serde(default)]
     pub withdraw_fee: Option<Decimal>,
+    #[serde(default)]
+    pub withdraw_fee_ratio: Option<Decimal>,
     #[serde(default)]
     pub min_withdraw_amount: Option<Decimal>,
     #[serde(default)]

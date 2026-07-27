@@ -114,10 +114,19 @@ pub async fn exchange_market(
 pub async fn exchange_currency(
     state: State<'_, ExchangeState>,
     currency: String,
+    blockchain_key: Option<String>,
 ) -> Result<Currency, ExchangeError> {
     let client = lock_client(&state).await;
     let raw = client.get_currency(&currency).await?;
-    Ok(mappers::map_currency(&raw))
+    match blockchain_key {
+        Some(blockchain_key) => mappers::map_currency_for_network(&raw, &blockchain_key)
+            .ok_or_else(|| {
+                ExchangeError::Validation(format!(
+                    "SafeTrade 没有返回所选网络 {blockchain_key} 的币种元数据"
+                ))
+            }),
+        None => Ok(mappers::map_currency(&raw)),
+    }
 }
 
 // --- 私有接口：账户 ---

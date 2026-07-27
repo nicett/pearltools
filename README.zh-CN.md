@@ -3,7 +3,7 @@
 
   # PearlTools
 
-[![Version](https://img.shields.io/badge/version-0.5.0-blue)](https://github.com/nicett/pearltools/releases)
+[![Version](https://img.shields.io/badge/version-0.5.1-blue)](https://github.com/nicett/pearltools/releases)
   [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
   [![Rust](https://img.shields.io/badge/rust-1.77+-orange)](https://www.rust-lang.org)
   [![TypeScript](https://img.shields.io/badge/typescript-6.0-blue)](https://www.typescriptlang.org)

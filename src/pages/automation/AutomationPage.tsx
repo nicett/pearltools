@@ -1089,21 +1089,32 @@ function CreateRuleDialog({
       exchangeBeneficiaries({ currencyId: currency, stateFilter: "active" }),
     enabled: open && kind === "exchange_withdraw",
   });
+  const selectedBeneficiary = beneficiaries.data?.find(
+    (item) => item.id === Number(beneficiaryId),
+  );
+  const selectedBlockchainKey = selectedBeneficiary?.blockchain_key;
   const marketInfo = useQuery({
     queryKey: ["exchange", "market", market],
     queryFn: () => exchangeMarket(market),
     enabled: open && kind === "market_sell",
   });
   const currencyInfo = useQuery({
-    queryKey: ["exchange", "currency", currency],
-    queryFn: () => exchangeCurrency(currency),
-    enabled: open && kind === "exchange_withdraw",
+    queryKey: ["exchange", "currency", currency, selectedBlockchainKey],
+    queryFn: () => exchangeCurrency(currency, selectedBlockchainKey),
+    enabled:
+      open &&
+      kind === "exchange_withdraw" &&
+      selectedBlockchainKey !== undefined,
   });
   const exchangePrecision =
     kind === "market_sell"
       ? marketInfo.data?.amount_precision
       : currencyInfo.data?.withdraw_fee != null &&
-          currencyInfo.data?.min_withdraw_amount != null
+          currencyInfo.data?.min_withdraw_amount != null &&
+          currencyInfo.data.withdrawal_enabled === true &&
+          currencyInfo.data.blockchain_key === selectedBlockchainKey &&
+          currencyInfo.data.withdraw_fee_ratio != null &&
+          Number(currencyInfo.data.withdraw_fee_ratio) === 0
         ? currencyInfo.data.precision
         : undefined;
   const statsWillReset = Boolean(
@@ -1127,13 +1138,37 @@ function CreateRuleDialog({
         amountPrecision > 8)
     )
       return toast.error("执行精度必须是 0 到 8 之间的整数");
-    if (kind !== "wallet_transfer" && exchangePrecision === undefined)
+    if (kind === "exchange_withdraw") {
+      if (!selectedBeneficiary?.blockchain_key)
+        return toast.error("请选择有效的 SafeTrade 白名单地址");
+      if (currencyInfo.isPending)
+        return toast.error("正在获取 SafeTrade 所选网络的提现要求，请稍后重试");
+      if (currencyInfo.isError || !currencyInfo.data)
+        return toast.error("无法获取 SafeTrade 所选网络的提现要求");
+      if (currencyInfo.data.id !== currency)
+        return toast.error("SafeTrade 返回的提现币种元数据不匹配");
+      if (currencyInfo.data.blockchain_key !== selectedBlockchainKey)
+        return toast.error("SafeTrade 返回的提现网络元数据与白名单不匹配");
+      if (currencyInfo.data.withdrawal_enabled !== true)
+        return toast.error("SafeTrade 当前未启用该币种在所选网络上的提现");
+      if (currencyInfo.data.withdraw_fee_ratio == null)
+        return toast.error("SafeTrade 所选网络没有返回提现手续费率");
+      const withdrawFeeRatio = Number(currencyInfo.data.withdraw_fee_ratio);
+      if (!Number.isFinite(withdrawFeeRatio) || withdrawFeeRatio !== 0)
+        return toast.error(
+          "SafeTrade 所选网络使用比例提现手续费，当前自动提现不支持",
+        );
+      if (
+        currencyInfo.data.withdraw_fee == null ||
+        currencyInfo.data.min_withdraw_amount == null ||
+        !Number.isInteger(currencyInfo.data.precision) ||
+        currencyInfo.data.precision < 0 ||
+        currencyInfo.data.precision > 8
+      )
+        return toast.error("SafeTrade 所选网络的提现元数据不完整或无效");
+    }
+    if (kind === "market_sell" && exchangePrecision === undefined)
       return toast.error("正在获取交易所精度要求，请稍后重试");
-    if (
-      kind === "exchange_withdraw" &&
-      currencyInfo.data?.withdrawal_enabled === false
-    )
-      return toast.error("SafeTrade 当前已关闭该币种提现");
     const wallet = wallets.data?.wallets.find((item) => item.id === walletId);
     let action: AutomationAction;
     if (kind === "wallet_transfer") {
@@ -1148,9 +1183,7 @@ function CreateRuleDialog({
       };
     } else if (kind === "market_sell") action = { kind, market };
     else {
-      const beneficiary = beneficiaries.data?.find(
-        (item) => item.id === Number(beneficiaryId),
-      );
+      const beneficiary = selectedBeneficiary;
       if (!beneficiary?.blockchain_key)
         return toast.error("请选择有效的 SafeTrade 白名单地址");
       action = {

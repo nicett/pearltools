@@ -469,14 +469,19 @@ async fn process_rule(
         } => {
             let exchange = app.state::<ExchangeState>();
             let client = exchange.client.lock().await;
-            let currency_info = mappers::map_currency(
-                &client
-                    .get_currency(currency)
-                    .await
-                    .map_err(|error| error.to_string())?,
-            );
+            let raw_currency = client
+                .get_currency(currency)
+                .await
+                .map_err(|error| error.to_string())?;
+            let currency_info = mappers::map_currency_for_network(&raw_currency, blockchain_key)
+                .ok_or_else(|| {
+                    ProcessError::RequiresConfirmation(format!(
+                        "SafeTrade 没有返回所选网络 {} 的币种元数据",
+                        blockchain_key
+                    ))
+                })?;
             let (withdraw_fee, min_withdraw_amount) =
-                validated_withdraw_metadata(&currency_info, currency)
+                validated_withdraw_metadata(&currency_info, currency, blockchain_key)
                     .map_err(ProcessError::RequiresConfirmation)?;
             let raw_beneficiaries = client
                 .get_beneficiaries(Some(currency), Some("active"), Some(blockchain_key))
@@ -919,22 +924,33 @@ fn validated_market_metadata(
 fn validated_withdraw_metadata(
     currency: &pearl_exchange::types::Currency,
     requested_currency: &str,
+    requested_blockchain_key: &str,
 ) -> Result<(Decimal, Decimal), String> {
-    if !currency.id.eq_ignore_ascii_case(requested_currency) || currency.precision > 8 {
+    if !currency.id.eq_ignore_ascii_case(requested_currency)
+        || currency.precision > 8
+        || requested_blockchain_key.is_empty()
+        || currency.blockchain_key.as_deref() != Some(requested_blockchain_key)
+    {
         return Err("SafeTrade 返回的币种提现元数据无效".into());
     }
-    if currency.withdrawal_enabled == Some(false) {
+    if currency.withdrawal_enabled != Some(true) {
         return Err(format!(
-            "SafeTrade 当前已关闭 {} 提现",
-            requested_currency.to_uppercase()
+            "SafeTrade 当前未启用 {} 在网络 {} 上的提现",
+            requested_currency.to_uppercase(),
+            requested_blockchain_key
         ));
+    }
+    match currency.withdraw_fee_ratio {
+        Some(ratio) if ratio == Decimal::ZERO => {}
+        Some(_) => return Err("SafeTrade 所选网络使用比例提现手续费，当前自动提现不支持".into()),
+        None => return Err("SafeTrade 所选网络没有返回提现手续费率".into()),
     }
     let fee = currency
         .withdraw_fee
-        .ok_or_else(|| "SafeTrade 币种元数据没有返回提现手续费".to_string())?;
+        .ok_or_else(|| "SafeTrade 所选网络没有返回提现手续费".to_string())?;
     let minimum = currency
         .min_withdraw_amount
-        .ok_or_else(|| "SafeTrade 币种元数据没有返回最小提现额".to_string())?;
+        .ok_or_else(|| "SafeTrade 所选网络没有返回最小提现额".to_string())?;
     if fee < Decimal::ZERO || minimum <= Decimal::ZERO {
         return Err("SafeTrade 币种元数据中的提现手续费或最小提现额无效".into());
     }
@@ -1831,23 +1847,31 @@ mod tests {
         let mut currency = pearl_exchange::types::Currency {
             id: "usdt".into(),
             precision: 6,
+            blockchain_key: Some("spl-key".into()),
             withdraw_fee: Some(Decimal::ONE),
+            withdraw_fee_ratio: Some(Decimal::ZERO),
             min_withdraw_amount: Some(Decimal::from(10)),
             withdrawal_enabled: Some(true),
         };
         assert_eq!(
-            validated_withdraw_metadata(&currency, "usdt").unwrap(),
+            validated_withdraw_metadata(&currency, "usdt", "spl-key").unwrap(),
             (Decimal::ONE, Decimal::from(10))
         );
 
         currency.withdraw_fee = None;
-        assert!(validated_withdraw_metadata(&currency, "usdt").is_err());
+        assert!(validated_withdraw_metadata(&currency, "usdt", "spl-key").is_err());
         currency.withdraw_fee = Some(Decimal::ONE);
         currency.min_withdraw_amount = None;
-        assert!(validated_withdraw_metadata(&currency, "usdt").is_err());
+        assert!(validated_withdraw_metadata(&currency, "usdt", "spl-key").is_err());
         currency.min_withdraw_amount = Some(Decimal::from(10));
         currency.withdrawal_enabled = Some(false);
-        assert!(validated_withdraw_metadata(&currency, "usdt").is_err());
+        assert!(validated_withdraw_metadata(&currency, "usdt", "spl-key").is_err());
+        currency.withdrawal_enabled = Some(true);
+        currency.blockchain_key = Some("bsc-tokens".into());
+        assert!(validated_withdraw_metadata(&currency, "usdt", "spl-key").is_err());
+        currency.blockchain_key = Some("spl-key".into());
+        currency.withdraw_fee_ratio = Some(Decimal::new(1, 2));
+        assert!(validated_withdraw_metadata(&currency, "usdt", "spl-key").is_err());
     }
 
     #[test]

@@ -104,7 +104,7 @@ const withdrawRule: AutomationRule = {
     kind: "exchange_withdraw",
     currency: "usdt",
     beneficiary_id: 7,
-    blockchain_key: "tron",
+    blockchain_key: "spl-key",
   },
   stats: {
     success_count: 4,
@@ -342,6 +342,107 @@ describe("AutomationPage", () => {
       enabled: false,
       needs_confirmation: true,
     });
+  });
+
+  it("loads withdrawal metadata for the selected beneficiary network", async () => {
+    mocks.automationGet.mockResolvedValue(config([withdrawRule]));
+    mocks.exchangeBeneficiaries.mockResolvedValue([
+      {
+        id: 7,
+        currency_id: "usdt",
+        blockchain_key: "spl-key",
+        address: "solana-address",
+        state: "active",
+      },
+    ]);
+    mocks.exchangeCurrency.mockResolvedValue({
+      id: "usdt",
+      precision: 6,
+      blockchain_key: "spl-key",
+      withdraw_fee: "1",
+      withdraw_fee_ratio: "0",
+      min_withdraw_amount: "2",
+      withdrawal_enabled: true,
+    });
+    await renderPage();
+
+    await act(async () => {
+      button("编辑规则").click();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+
+    expect(document.body.textContent).toContain("编辑提现规则");
+    expect(mocks.exchangeBeneficiaries).toHaveBeenCalled();
+    expect(mocks.exchangeCurrency).toHaveBeenCalledWith("usdt", "spl-key");
+
+    await act(async () => {
+      button("保存修改并暂停").click();
+      await Promise.resolve();
+    });
+    expect(mocks.automationUpdateRule.mock.calls[0][0]).toMatchObject({
+      amount_precision: 6,
+      action: {
+        kind: "exchange_withdraw",
+        currency: "usdt",
+        beneficiary_id: 7,
+        blockchain_key: "spl-key",
+      },
+    });
+  });
+
+  it.each([
+    [
+      { withdrawal_enabled: false },
+      "SafeTrade 当前未启用该币种在所选网络上的提现",
+    ],
+    [
+      { withdraw_fee_ratio: "0.01" },
+      "SafeTrade 所选网络使用比例提现手续费，当前自动提现不支持",
+    ],
+    [
+      { blockchain_key: "bsc-tokens" },
+      "SafeTrade 返回的提现网络元数据与白名单不匹配",
+    ],
+  ])("blocks invalid network withdrawal metadata", async (patch, message) => {
+    mocks.automationGet.mockResolvedValue(config([withdrawRule]));
+    mocks.exchangeBeneficiaries.mockResolvedValue([
+      {
+        id: 7,
+        currency_id: "usdt",
+        blockchain_key: "spl-key",
+        address: "solana-address",
+        state: "active",
+      },
+    ]);
+    mocks.exchangeCurrency.mockResolvedValue({
+      id: "usdt",
+      precision: 6,
+      blockchain_key: "spl-key",
+      withdraw_fee: "1",
+      withdraw_fee_ratio: "0",
+      min_withdraw_amount: "2",
+      withdrawal_enabled: true,
+      ...patch,
+    });
+    await renderPage();
+
+    await act(async () => {
+      button("编辑规则").click();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      button("保存修改并暂停").click();
+      await Promise.resolve();
+    });
+
+    expect(mocks.toastError).toHaveBeenCalledWith(message);
+    expect(mocks.automationUpdateRule).not.toHaveBeenCalled();
   });
 
   it("deletes only after confirmation and pauses a rule with its dedicated command", async () => {

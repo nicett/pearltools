@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { NavLink } from "react-router-dom";
+import { NavLink } from "react-router";
 import { Wallet, ArrowLeftRight, Pickaxe, LayoutDashboard, Settings, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";

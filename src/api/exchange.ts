@@ -70,7 +70,9 @@ export interface Beneficiary {
 export interface Currency {
   id: string;
   precision: number;
+  blockchain_key?: string | null;
   withdraw_fee?: string | null;
+  withdraw_fee_ratio?: string | null;
   min_withdraw_amount?: string | null;
   withdrawal_enabled?: boolean;
 }
@@ -137,8 +139,11 @@ export const exchangeTrades = (params: {
 export const exchangeMarket = (market: string): Promise<Market> =>
   invoke("exchange_market", { market });
 
-export const exchangeCurrency = (currency: string): Promise<Currency> =>
-  invoke("exchange_currency", { currency });
+export const exchangeCurrency = (
+  currency: string,
+  blockchainKey?: string,
+): Promise<Currency> =>
+  invoke("exchange_currency", { currency, blockchainKey });
 
 export const exchangeBalancesSpot = (): Promise<Balance[]> =>
   invoke("exchange_balances_spot");

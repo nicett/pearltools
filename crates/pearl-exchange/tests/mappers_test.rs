@@ -107,6 +107,51 @@ fn map_currency_accepts_string_precision_and_withdraw_constraints() {
 }
 
 #[test]
+fn map_currency_for_network_uses_the_requested_network_constraints() {
+    let raw = json!({
+        "id": "usdt",
+        "precision": 6,
+        "networks": [
+            {
+                "blockchain_key": "bsc-tokens",
+                "withdraw_enabled": true,
+                "withdraw_fee": "1",
+                "withdraw_fee_ratio": "0",
+                "min_withdraw_amount": "2"
+            },
+            {
+                "blockchain_key": "spl-key",
+                "withdraw_enabled": true,
+                "withdraw_fee": "1.5",
+                "withdraw_fee_ratio": "0",
+                "min_withdraw_amount": "3"
+            }
+        ]
+    });
+
+    let currency = mappers::map_currency_for_network(&raw, "spl-key").unwrap();
+    assert_eq!(currency.id, "usdt");
+    assert_eq!(currency.precision, 6);
+    assert_eq!(currency.blockchain_key.as_deref(), Some("spl-key"));
+    assert_eq!(currency.withdraw_fee.unwrap().to_string(), "1.5");
+    assert_eq!(currency.withdraw_fee_ratio.unwrap().to_string(), "0");
+    assert_eq!(currency.min_withdraw_amount.unwrap().to_string(), "3");
+    assert_eq!(currency.withdrawal_enabled, Some(true));
+    assert!(mappers::map_currency_for_network(&raw, "missing-key").is_none());
+    assert!(mappers::map_currency_for_network(&raw, "SPL-KEY").is_none());
+
+    let mut duplicate = raw.clone();
+    duplicate["networks"].as_array_mut().unwrap().push(json!({
+        "blockchain_key": "spl-key",
+        "withdraw_enabled": true,
+        "withdraw_fee": "99",
+        "withdraw_fee_ratio": "0",
+        "min_withdraw_amount": "99"
+    }));
+    assert!(mappers::map_currency_for_network(&duplicate, "spl-key").is_none());
+}
+
+#[test]
 fn map_currency_does_not_wrap_oversized_precision() {
     let currency = mappers::map_currency(&json!({
         "id": "prl",

@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { extractReleaseNotes } from "./release-notes.mjs";
+import { validateDraftOnlyReleaseWorkflow } from "./release-policy.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
 
-const [packageJson, tauriConfig, cargoToml, cargoLock, changelog, readme, readmeZh] =
+const [packageJson, tauriConfig, cargoToml, cargoLock, changelog, readme, readmeZh, releaseWorkflow] =
   await Promise.all([
     read("package.json").then(JSON.parse),
     read("src-tauri/tauri.conf.json").then(JSON.parse),
@@ -13,6 +14,7 @@ const [packageJson, tauriConfig, cargoToml, cargoLock, changelog, readme, readme
     read("CHANGELOG.md"),
     read("README.md"),
     read("README.zh-CN.md"),
+    read(".github/workflows/build.yml"),
   ]);
 
 const version = packageJson.version;
@@ -41,6 +43,7 @@ try {
 }
 expect(readme.includes(`version-${version}-blue`), `README.md badge is not ${version}`);
 expect(readmeZh.includes(`version-${version}-blue`), `README.zh-CN.md badge is not ${version}`);
+failures.push(...validateDraftOnlyReleaseWorkflow(releaseWorkflow));
 
 const releaseTag = process.env.RELEASE_TAG;
 if (releaseTag) {
